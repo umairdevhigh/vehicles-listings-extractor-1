@@ -18,6 +18,25 @@ from .parser import (
 from .utils import vehicle_code
 
 
+BAD_TITLE_MARKERS = (
+    "403 forbidden",
+    "404 not found",
+    "access denied",
+    "just a moment",
+    "captcha",
+    "not found",
+    "forbidden",
+    "error",
+)
+
+
+def is_bad_title(title):
+    t = (title or "").strip().lower()
+    if not t or t == NOT_AVAILABLE.lower():
+        return True
+    return any(marker in t for marker in BAD_TITLE_MARKERS)
+
+
 def setup_logging(output_dir):
     os.makedirs(output_dir, exist_ok=True)
     logging.basicConfig(
@@ -49,18 +68,26 @@ def finalize_row(row, image_urls, config, output_dir):
 def process_single_vehicle(url, config, output_dir):
     html, final_url, method = fetch_html(url, config)
     logging.info("Fetched vehicle %s via %s", final_url, method)
+
     row, image_urls = build_vehicle_row(final_url, html, config)
+    if is_bad_title(row.get("title")):
+        raise FetchError(f"blocked/invalid page parsed: {row.get('title')}")
+
     return finalize_row(row, image_urls, config, output_dir)
 
 
 def process_input_url(url, config, output_dir):
     html, final_url, method = fetch_html(url, config)
+    logging.info("Fetched input %s via %s", final_url, method)
+
     soup = BeautifulSoup(html, "lxml")
     links = discover_vehicle_links(soup, final_url)
 
     if looks_like_vehicle_url(final_url) or not links:
         logging.info("Treating as vehicle: %s", final_url)
         row, image_urls = build_vehicle_row(final_url, html, config)
+        if is_bad_title(row.get("title")):
+            raise FetchError(f"blocked/invalid page parsed: {row.get('title')}")
         return [finalize_row(row, image_urls, config, output_dir)]
 
     logging.info("Treating as category: %s | links=%s", final_url, len(links))
@@ -85,6 +112,7 @@ def build_zip(output_dir):
     zip_path = os.path.join(output_dir, "vehicle_images.zip")
 
     if not os.path.isdir(image_dir):
+        logging.warning("No images directory found")
         return None
 
     files = [
@@ -92,6 +120,7 @@ def build_zip(output_dir):
         if os.path.isfile(os.path.join(image_dir, f))
     ]
     if not files:
+        logging.warning("No images downloaded, ZIP not created")
         return None
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -100,6 +129,7 @@ def build_zip(output_dir):
                 os.path.join(image_dir, file_name),
                 arcname=file_name,
             )
+    logging.info("ZIP created with %s images", len(files))
     return zip_path
 
 
