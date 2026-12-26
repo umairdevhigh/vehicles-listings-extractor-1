@@ -68,9 +68,15 @@ def _looks_blocked(html, status=None):
         if any(
             x in title
             for x in (
-                "403 forbidden", "404 not found", "access denied",
-                "just a moment", "attention required", "blocked",
-                "captcha", "javascript is disabled", "enable javascript",
+                "403 forbidden",
+                "404 not found",
+                "access denied",
+                "just a moment",
+                "attention required",
+                "blocked",
+                "captcha",
+                "javascript is disabled",
+                "enable javascript",
             )
         ):
             return True
@@ -101,6 +107,7 @@ def _fetch_direct(url, timeout):
 
 def _fetch_curl(url, timeout):
     from curl_cffi import requests as curl_requests
+
     response = curl_requests.get(
         url, headers=_headers(), impersonate="chrome", timeout=timeout
     )
@@ -109,8 +116,66 @@ def _fetch_curl(url, timeout):
     raise FetchError(f"curl_cffi blocked/failed HTTP {response.status_code}")
 
 
+def _dismiss_popups(page):
+    """Cookie banners, chat popups, modals hatao"""
+    # 1) Common accept/close buttons click karo
+    button_texts = [
+        "Accept", "Accept All", "Accept Cookies", "I Agree", "Agree",
+        "Got it", "OK", "Allow All", "Allow", "Close", "No thanks",
+        "Dismiss", "×", "✕",
+    ]
+    for text in button_texts:
+        try:
+            loc = page.get_by_role("button", name=text, exact=False)
+            if loc.count() > 0:
+                first = loc.first
+                if first.is_visible():
+                    first.click(timeout=1500)
+                    page.wait_for_timeout(300)
+        except Exception:
+            pass
+
+    # 2) JS se cookie/consent/chat/modal overlays remove karo
+    try:
+        page.evaluate(
+            """
+            () => {
+                const selectors = [
+                    '#onetrust-consent-sdk',
+                    '.onetrust-pc-dark-filter',
+                    '[id*="cookie"]', '[class*="cookie"]',
+                    '[id*="consent"]', '[class*="consent"]',
+                    '[id*="gdpr"]', '[class*="gdpr"]',
+                    '[class*="modal"]', '[class*="popup"]',
+                    '[class*="overlay"]', '[class*="chat"]',
+                    '[id*="chat"]', '[class*="intercom"]',
+                    '.fade.show', '.modal-backdrop'
+                ];
+                selectors.forEach(sel => {
+                    document.querySelectorAll(sel).forEach(el => {
+                        const s = (el.innerText || '').toLowerCase();
+                        if (
+                            s.includes('cookie') || s.includes('consent') ||
+                            s.includes('privacy') || s.includes('accept') ||
+                            s.includes('chat') || s.includes('live chat') ||
+                            s.includes('subscribe') || el.className.includes('modal')
+                        ) {
+                            try { el.remove(); } catch(e) {}
+                        }
+                    });
+                });
+                document.body.style.overflow = 'auto';
+                document.documentElement.style.overflow = 'auto';
+            }
+            """
+        )
+    except Exception:
+        pass
+
+
 def _fetch_playwright(url, config):
     from playwright.sync_api import sync_playwright
+
     timeout_ms = int(config.get("playwright_timeout_ms", 60000))
     wait_after = int(config.get("playwright_wait_ms", 3000))
 
@@ -145,26 +210,34 @@ def _fetch_playwright(url, config):
             response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             status = response.status if response else 200
             page.wait_for_timeout(wait_after)
+
             try:
                 page.wait_for_load_state("networkidle", timeout=8000)
             except Exception:
                 pass
 
-            for _ in range(5):
+            # Cookie/popups hatao
+            _dismiss_popups(page)
+            page.wait_for_timeout(800)
+
+            for _ in range(4):
                 try:
                     html = page.content()
                 except Exception:
                     page.wait_for_timeout(1500)
                     continue
+
                 if not _looks_blocked(html, status):
                     final_url = page.url
                     browser.close()
                     return html, final_url, "playwright"
-                page.wait_for_timeout(2500)
+
+                page.wait_for_timeout(2000)
                 try:
                     response2 = page.reload(wait_until="domcontentloaded", timeout=30000)
                     if response2:
                         status = response2.status
+                    _dismiss_popups(page)
                 except Exception:
                     pass
 
@@ -191,12 +264,11 @@ def _fetch_jina(url, timeout):
     text = response.text or ""
     if response.status_code == 200 and text:
         low = text.lower()
-        # JS-disabled shell / markdown fallback reject
         if "javascript is disabled" in low or "enable javascript" in low:
             raise FetchError("jina JS-disabled shell")
         if len(text.strip()) < 250:
             raise FetchError("jina too short")
-        if "<html" not in low and "<div" not in low and "<table" not in low and "<body" not in low:
+        if not any(tag in low for tag in ("<html", "<body", "<div", "<table")):
             raise FetchError("jina not html")
         if not _looks_blocked(text):
             return text, url, "jina"
@@ -217,15 +289,20 @@ def fetch_html(url, config):
     timeout = int(config.get("timeout", 30))
     errors = []
 
-    for fn in (
+    def _skip():
+        raise FetchError("disabled")
+
+    steps = [
         lambda: _fetch_direct(url, timeout),
-        lambda: _fetch_curl(url, timeout) if config.get("use_curl_cffi", True) else (_ for _ in ()).throw(FetchError("disabled")),
-        lambda: _fetch_playwright(url, config) if config.get("use_playwright", True) else (_ for _ in ()).throw(FetchError("disabled")),
+        lambda: _fetch_curl(url, timeout) if config.get("use_curl_cffi", True) else _skip(),
+        lambda: _fetch_playwright(url, config) if config.get("use_playwright", True) else _skip(),
         lambda: _fetch_jina(url, timeout),
         lambda: _fetch_translate_proxy(url, timeout),
-    ):
+    ]
+
+    for step in steps:
         try:
-            return fn()
+            return step()
         except Exception as exc:
             errors.append(str(exc))
 
