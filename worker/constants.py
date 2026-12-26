@@ -59,7 +59,7 @@ BUS_KEYWORDS = [
 
 PICKUP_KEYWORDS = [
     "pickup", "pick up", "pick-up", "hilux", "ranger", "d-max", "dmax",
-    "navara", "triton", "pickup truck",
+    "navara", "triton", "pickup truck", "กระบะ",
 ]
 
 HEAVY_TRUCK_KEYWORDS = [
@@ -79,6 +79,7 @@ BAD_IMAGE_WORDS = [
     "footer", "arrow-prev", "arrow-next", "prev.png", "next.png",
     "purchase_flow", "earn-10points", "stocklist/new-download",
     "share_button", "class-not-opera", "icon_promotion",
+    "main-s_", "profile_pic", "qr-code", "icarcdn.com/images",
 ]
 
 UI_FEATURE_WORDS = {
