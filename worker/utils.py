@@ -68,33 +68,99 @@ def clean_number(value):
 
 
 def normalize_cc(value):
-    text = str(value or "").lower()
+    text = str(value or "").replace(",", "").lower()
     if not text:
         return None
-    match = re.search(r"(\d+(?:\.\d+)?)\s*(l|litre|liter| litres|liters)", text)
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(cc|cubic|cm3)\b", text)
     if match:
-        return str(int(float(match.group(1)) * 1000))
-    match = re.search(r"\d{3,5}", text)
-    return match.group(0) if match else None
+        return str(int(round(float(match.group(1)))))
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(l|litre|liter|litres|liters)\b", text)
+    if match:
+        return str(int(round(float(match.group(1)) * 1000)))
+    match = re.search(r"\b(\d{3,5})\b", text)
+    return match.group(1) if match else None
 
 
 def normalize_mileage(value):
-    text = str(value or "").lower()
+    text = str(value or "").replace(",", "").lower()
     if not text:
         return None
-    match = re.search(r"(\d[\d,]*\.?\d*)\s*(km|kms|kilometer|kilometers|miles|mile|mi)?", text)
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(km|kms|kilometer|kilometers|miles|mile|mi)?", text)
     if not match:
         return None
-    number = float(match.group(1).replace(",", ""))
+    number = float(match.group(1))
     unit = (match.group(2) or "").lower()
     if unit in ("mile", "miles", "mi"):
         number = number * 1.60934
     return str(int(round(number)))
 
 
+def normalize_steering(value):
+    text = str(value or "").lower()
+    if not text:
+        return None
+    if re.search(r"\b(rhd|right hand|right-hand|right drive)\b", text):
+        return "Right Hand"
+    if re.search(r"\b(lhd|left hand|left-hand|left drive)\b", text):
+        return "Left Hand"
+    return clean_text(value)
+
+
+def normalize_transmission(value):
+    text = str(value or "").lower()
+    if not text:
+        return None
+    if "cvt" in text:
+        return "CVT"
+    if re.search(r"\b(at\b|auto|automatic)", text):
+        return "Automatic"
+    if re.search(r"\b(mt\b|manual)", text):
+        return "Manual"
+    return clean_text(value)
+
+
+def normalize_fuel(value):
+    text = str(value or "").lower()
+    if not text:
+        return None
+    if "hybrid" in text and "petrol" in text:
+        return "Hybrid (Petrol)"
+    if "hybrid" in text and "diesel" in text:
+        return "Hybrid (Diesel)"
+    if "hybrid" in text:
+        return "Hybrid"
+    if "diesel" in text:
+        return "Diesel"
+    if "petrol" in text or "gasoline" in text:
+        return "Petrol"
+    if "electric" in text or "ev" in text:
+        return "Electric"
+    if "lpg" in text:
+        return "LPG"
+    if "cng" in text:
+        return "CNG"
+    return clean_text(value)
+
+
+def normalize_drivetrain(value):
+    text = str(value or "").lower()
+    if not text:
+        return None
+    for dt in ("4wd", "2wd", "awd", "fwd", "rwd"):
+        if re.search(r"\b" + dt + r"\b", text):
+            return dt.upper()
+    if "four wheel" in text or "all wheel" in text:
+        return "4WD"
+    if "two wheel" in text or "front wheel" in text:
+        return "2WD"
+    if "rear wheel" in text:
+        return "RWD"
+    return clean_text(value)
+
+
 def extract_year(value):
-    match = re.search(r"(19|20)\d{2}", str(value or ""))
-    return match.group(0) if match else None
+    match = re.search(r"\b(19[5-9]\d|20[0-2]\d)\b", str(value or ""))
+    return match.group(1) if match else None
 
 
 def contains_any(text, terms):
@@ -111,32 +177,42 @@ def contains_any(text, terms):
 
 
 def explicit_new_used(text):
-    """
-    Sirf explicit label. Mileage/year se derive NAHI karna.
-    """
-    text = (text or "").lower()
-
-    if re.search(r"\bused\b", text):
+    if not text:
+        return NOT_AVAILABLE
+    t = str(text)
+    # Boilerplate hatाओ
+    t = re.sub(
+        r"(trusted global )?used cars? dealer|used car exporter|"
+        r"used cars? for sale|used cars? in japan|global used cars?|"
+        r"used cars? exporter",
+        " ",
+        t,
+        flags=re.I,
+    )
+    if re.search(r"\bcondition\s*[:\-]?\s*used\b", t, re.I):
         return "used"
-    if re.search(r"\b(brand new|new vehicle|new car|condition\s*[:\-]?\s*new)\b", text):
+    if re.search(r"\bused,?\s+for sale\b", t, re.I):
+        return "used"
+    if re.search(r"\bused\s+(19[5-9]\d|20[0-2]\d)\b", t, re.I):
+        return "used"
+    if re.search(r"\bcondition\s*[:\-]?\s*new\b|\bbrand new\b|\bnew vehicle\b", t, re.I):
         return "new"
     return NOT_AVAILABLE
 
 
-def classify_listing_category(text):
-    text = (text or "").lower()
+def classify_listing_category(text, body_type=None):
+    combined = f"{text or ''} {body_type or ''}".lower()
 
-    if contains_any(text, MACHINERY_KEYWORDS):
+    if contains_any(combined, MACHINERY_KEYWORDS):
         return "machinery"
 
-    if contains_any(text, BUS_KEYWORDS):
+    if contains_any(combined, BUS_KEYWORDS):
         return "buses"
 
-    # Pickup pehle, kyunki "pickup truck" me "truck" bhi hota hai
-    if contains_any(text, PICKUP_KEYWORDS):
+    if contains_any(combined, PICKUP_KEYWORDS):
         return "cars"
 
-    if contains_any(text, HEAVY_TRUCK_KEYWORDS):
+    if contains_any(combined, HEAVY_TRUCK_KEYWORDS):
         return "trucks"
 
     return "cars"
@@ -169,3 +245,67 @@ def absolute_url(base, value):
     if not value:
         return None
     return urljoin(base, value.strip())
+
+
+def parse_from_description(text):
+    """Description me embedded specs se fallback values nikalta hai."""
+    out = {}
+    if not text:
+        return out
+    clean = re.sub(r"<[^>]+>", " ", str(text))
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if not clean:
+        return out
+
+    m = re.search(r"\b(19[5-9]\d|20[0-2]\d)\b", clean)
+    if m:
+        out["year"] = m.group(1)
+
+    m = re.search(r"(\d[\d,]*)\s*km\b", clean, re.I)
+    if m:
+        out["mileage_km"] = str(int(m.group(1).replace(",", "")))
+
+    if re.search(r"\bMT transmission\b|\bMT\b|manual transmission", clean, re.I):
+        out["transmission"] = "Manual"
+    elif re.search(r"\bCVT\b", clean, re.I):
+        out["transmission"] = "CVT"
+    elif re.search(r"\bAT transmission\b|\bAutomatic\b|\bAT\b", clean, re.I):
+        out["transmission"] = "Automatic"
+
+    m = re.search(r"\b(4WD|2WD|AWD|FWD|RWD)\b", clean, re.I)
+    if m:
+        out["drivetrain"] = m.group(1).upper()
+
+    if re.search(r"hybrid\s*\(?petrol\)?", clean, re.I):
+        out["fuel"] = "Hybrid (Petrol)"
+    elif re.search(r"\bpetrol\b|\bgasoline\b", clean, re.I):
+        out["fuel"] = "Petrol"
+    elif re.search(r"\bdiesel\b", clean, re.I):
+        out["fuel"] = "Diesel"
+    elif re.search(r"\belectric\b", clean, re.I):
+        out["fuel"] = "Electric"
+
+    if re.search(r"right hand drive|right-hand drive|\bRHD\b", clean, re.I):
+        out["steering"] = "Right Hand"
+    elif re.search(r"left hand drive|left-hand drive|\bLHD\b", clean, re.I):
+        out["steering"] = "Left Hand"
+
+    for body in ["SUV", "Sedan", "Coupe", "Hatchback", "Van", "Wagon",
+                 "Pickup", "Convertible", "Roller", "Excavator", "Bus", "Truck", "Coaster"]:
+        if re.search(r"\b" + body + r"\b", clean, re.I):
+            out["body_type"] = body
+            break
+
+    m = re.search(r"Type\s*[-:]\s*([A-Za-z0-9-]+)", clean, re.I)
+    if m:
+        out["model_code"] = m.group(1)
+
+    m = re.search(r"(\d+)\s*seater", clean, re.I) or re.search(r"(\d+)\s*seats?\b", clean, re.I)
+    if m:
+        out["seats"] = m.group(1)
+
+    m = re.search(r"(\d+)\s*doors?\b", clean, re.I)
+    if m:
+        out["doors"] = m.group(1)
+
+    return out
