@@ -71,12 +71,15 @@ def normalize_cc(value):
     text = str(value or "").replace(",", "").lower()
     if not text:
         return None
+
     match = re.search(r"(\d+(?:\.\d+)?)\s*(cc|cubic|cm3)\b", text)
     if match:
         return str(int(round(float(match.group(1)))))
+
     match = re.search(r"(\d+(?:\.\d+)?)\s*(l|litre|liter|litres|liters)\b", text)
     if match:
         return str(int(round(float(match.group(1)) * 1000)))
+
     match = re.search(r"\b(\d{3,5})\b", text)
     return match.group(1) if match else None
 
@@ -107,7 +110,7 @@ def normalize_steering(value):
 
 
 def normalize_transmission(value):
-    text = str(value or "").lower()
+    text = str(value or "").lower().strip()
     if not text:
         return None
     if "cvt" in text:
@@ -133,7 +136,7 @@ def normalize_fuel(value):
         return "Diesel"
     if "petrol" in text or "gasoline" in text:
         return "Petrol"
-    if "electric" in text or "ev" in text:
+    if "electric" in text or re.search(r"\bev\b", text):
         return "Electric"
     if "lpg" in text:
         return "LPG"
@@ -149,9 +152,9 @@ def normalize_drivetrain(value):
     for dt in ("4wd", "2wd", "awd", "fwd", "rwd"):
         if re.search(r"\b" + dt + r"\b", text):
             return dt.upper()
-    if "four wheel" in text or "all wheel" in text:
+    if "four wheel" in text or "all wheel" in text or "4 wheel" in text:
         return "4WD"
-    if "two wheel" in text or "front wheel" in text:
+    if "two wheel" in text or "front wheel" in text or "2 wheel" in text:
         return "2WD"
     if "rear wheel" in text:
         return "RWD"
@@ -180,23 +183,40 @@ def explicit_new_used(text):
     if not text:
         return NOT_AVAILABLE
     t = str(text)
-    # Boilerplate hatाओ
+
+    # Dealer boilerplate remove (Used Cars Dealer etc.)
     t = re.sub(
-        r"(trusted global )?used cars? dealer|used car exporter|"
-        r"used cars? for sale|used cars? in japan|global used cars?|"
-        r"used cars? exporter",
+        r"(trusted\s+global\s+)?used\s+cars?\s+dealer|used\s+car\s+exporter|"
+        r"used\s+cars?\s+for\s+sale|used\s+cars?\s+in\s+japan|"
+        r"global\s+used\s+cars?|used\s+cars?\s+exporter|"
+        r"sbt\s+is\s+a\s+trusted.*?dealer",
         " ",
         t,
         flags=re.I,
     )
+
+    # Promo phrases jinhe 'new' nahi samajhna
+    t = re.sub(r"brand\s+new\s+trim[^.]*", " ", t, flags=re.I)
+    t = re.sub(r"brand\s+new\s+car[^.]*", " ", t, flags=re.I)
+
+    # Used markers (priority)
     if re.search(r"\bcondition\s*[:\-]?\s*used\b", t, re.I):
-        return "used"
-    if re.search(r"\bused,?\s+for sale\b", t, re.I):
         return "used"
     if re.search(r"\bused\s+(19[5-9]\d|20[0-2]\d)\b", t, re.I):
         return "used"
-    if re.search(r"\bcondition\s*[:\-]?\s*new\b|\bbrand new\b|\bnew vehicle\b", t, re.I):
+    if re.search(r"\bused,?\s+for\s+sale\b", t, re.I):
+        return "used"
+    if re.search(r"มือสอง", t):
+        return "used"
+
+    # New markers (strict)
+    if re.search(r"\bcondition\s*[:\-]?\s*new\b", t, re.I):
         return "new"
+    if re.search(r"\bbrand\s+new\s+vehicle\b|\bnew\s+vehicle\b", t, re.I):
+        return "new"
+    if re.search(r"^\s*new\b", t, re.I):
+        return "new"
+
     return NOT_AVAILABLE
 
 
@@ -290,8 +310,11 @@ def parse_from_description(text):
     elif re.search(r"left hand drive|left-hand drive|\bLHD\b", clean, re.I):
         out["steering"] = "Left Hand"
 
-    for body in ["SUV", "Sedan", "Coupe", "Hatchback", "Van", "Wagon",
-                 "Pickup", "Convertible", "Roller", "Excavator", "Bus", "Truck", "Coaster"]:
+    for body in [
+        "SUV", "Sedan", "Coupe", "Hatchback", "Van", "Wagon",
+        "Pickup", "Convertible", "Roller", "Excavator", "Bus",
+        "Truck", "Coaster",
+    ]:
         if re.search(r"\b" + body + r"\b", clean, re.I):
             out["body_type"] = body
             break
