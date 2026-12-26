@@ -632,4 +632,212 @@ def extract_image_urls(soup, base_url, stock_id=None, max_images=30):
             for attr in ("src", "data-src", "data-original", "data-lazy-src"):
                 v = img.get(attr)
                 if v and "img.sbtjapan.com" in v:
-                    raw_urls.append(v
+                    raw_urls.append(v)
+        for m in re.finditer(r"https?://img\.sbtjapan\.com/[^\"'\s<>]+", str(soup)):
+            raw_urls.append(m.group(0))
+
+        def sbt_key(full):
+            return full.split("?")[0]
+
+        for u in raw_urls:
+            low = u.lower()
+            if "/html/template/" in low or "signup_coupon" in low:
+                continue
+            if not re.search(r"img\.sbtjapan\.com/(img/carphoto|dealercarphoto)/", low):
+                continue
+            if stock_id and stock_id.lower() not in low:
+                continue
+            add(u, sbt_key)
+
+        if candidates:
+            return [u for _, u in candidates[:max_images]]
+
+    # ---------- Generic ----------
+    og = soup.find("meta", property="og:image")
+    if og and og.get("content"):
+        add(og.get("content"))
+
+    for img in soup.find_all("img"):
+        for attr in ("data-src", "data-lazy-src", "data-original", "data-zoom-image", "src"):
+            add(img.get(attr))
+        srcset = img.get("srcset") or img.get("data-srcset")
+        if srcset:
+            parts = [p.strip().split(" ")[0] for p in srcset.split(",") if p.strip()]
+            if parts:
+                add(parts[-1])
+
+    for anchor in soup.find_all("a", href=True):
+        href = anchor["href"]
+        if re.search(r"\.(jpg|jpeg|png|webp)(\?|$)", href, re.I):
+            add(href)
+
+    return [u for _, u in candidates[:max_images]]
+
+
+def looks_like_vehicle_url(url):
+    path = urlparse(url).path
+    patterns = [
+        r"/for-sale/.*?/\d{5,}",
+        r"/products/.*?\.html",
+        r"/Auto/\d+/",
+        r"/id/\d+/",
+        r"/used-[^/]+/[^/]+/[A-Za-z0-9-]+/?$",
+        r"/used-cars/[^/]+/[^/]+/[A-Za-z0-9-]+/?$",
+        r"/[A-Z]{2,}\d{3,}/?$",
+    ]
+    return any(re.search(p, path, re.I) for p in patterns)
+
+
+def discover_vehicle_links(soup, base_url):
+    domain = urlparse(base_url).netloc.lower()
+    links = []
+    for anchor in soup.find_all("a", href=True):
+        full = urljoin(base_url, anchor["href"])
+        if urlparse(full).netloc.lower() != domain:
+            continue
+        if not looks_like_vehicle_url(full):
+            continue
+        if full not in links:
+            links.append(full)
+    return links
+
+
+def apply_ai_if_enabled(row, config):
+    if config.get("content_mode") != "ai":
+        return row
+    api_key = config.get("gemini_api_key") or os.getenv("GEMINI_API_KEY", "")
+    if not api_key:
+        return row
+    try:
+        ai = generate_ai_content(
+            title=row.get("title"),
+            description=row.get("description"),
+            api_key=api_key,
+            model=config.get("gemini_model", "gemini-2.5-flash"),
+        )
+        if not ai:
+            return row
+        row["meta_title"] = ai.get("meta_title") or row["meta_title"]
+        row["meta_description"] = ai.get("meta_description") or row["meta_description"]
+        if ai.get("description"):
+            row["description"] = clean_description_html(ai["description"])
+    except Exception:
+        pass
+    return row
+
+
+def build_vehicle_row(url, html, config):
+    soup = BeautifulSoup(html, "lxml")
+    product = find_product_jsonld(soup)
+    netloc = urlparse(url).netloc.lower()
+
+    title = extract_title(soup, product)
+    make, model = extract_make_model(product, title, url)
+    price, currency = extract_price(soup, product)
+    specs = extract_specs(soup)
+    stock_id = extract_source_stock_id(product, url)
+    raw_desc = extract_description_raw(soup, product, url)
+    description = clean_description_html(raw_desc)
+    meta_title = extract_meta_title(soup)
+    meta_description = extract_meta_description(soup)
+    features = extract_features(soup, url)
+    image_urls = extract_image_urls(
+        soup, url, stock_id=stock_id, max_images=int(config.get("max_images", 30))
+    )
+
+    # Description fallback specs
+    desc_plain = BeautifulSoup(description, "lxml").get_text(" ", strip=True) if description != NOT_AVAILABLE else ""
+    desc_fallback = parse_from_description(desc_plain)
+    for k, v in desc_fallback.items():
+        if k not in specs and v:
+            specs[k] = v
+
+    # Title fallback year + engine
+    if "year" not in specs:
+        ty = extract_year(title)
+        if ty:
+            specs["year"] = ty
+    if "engine_size_cc" not in specs:
+        m = re.search(r"(\d+(?:\.\d+)?)\s*L\b", title, re.I)
+        if m:
+            specs["engine_size_cc"] = str(int(round(float(m.group(1)) * 1000)))
+
+    # Normalize values
+    if specs.get("transmission"):
+        specs["transmission"] = normalize_transmission(specs["transmission"]) or specs["transmission"]
+    if specs.get("fuel"):
+        specs["fuel"] = normalize_fuel(specs["fuel"]) or specs["fuel"]
+    if specs.get("steering"):
+        specs["steering"] = normalize_steering(specs["steering"]) or specs["steering"]
+    if specs.get("drivetrain"):
+        specs["drivetrain"] = normalize_drivetrain(specs["drivetrain"]) or specs["drivetrain"]
+
+    # Country: explicit on page only
+    if "country" not in specs:
+        page_text = soup.get_text(" ", strip=True)
+        if re.search(r"\b(?:country|location|origin)\s*[:\-]?\s*japan\b", page_text, re.I) or \
+           re.search(r"\b(?:from|in)\s+japan\b", desc_plain, re.I) or \
+           ("japanese used car" in page_text.lower()):
+            specs["country"] = "Japan"
+
+    # new_or_used
+    new_or_used = specs.get("new_or_used") or explicit_new_used(title + " " + desc_plain)
+    if new_or_used == NOT_AVAILABLE:
+        # title prefixes like "Used 2015"
+        if re.search(r"^\s*used\b", title, re.I) or re.search(r"\bused\s+(19|20)\d{2}\b", desc_plain, re.I):
+            new_or_used = "used"
+        elif re.search(r"^\s*new\b|\bbrand new\b", title, re.I):
+            new_or_used = "new"
+
+    combined = " ".join(
+        [
+            title,
+            desc_plain,
+            " ".join(specs.values()),
+            features if features != NOT_AVAILABLE else "",
+        ]
+    )
+    category = classify_listing_category(combined, specs.get("body_type"))
+
+    row = {column: NOT_AVAILABLE for column in CSV_COLUMNS}
+    row.update(
+        {
+            "uml_stock_id": "",
+            "stock_owner": "",
+            "source_stock_id": stock_id or NOT_AVAILABLE,
+            "source_url": url,
+            "new_or_used": new_or_used,
+            "listing_category": category,
+            "title": title,
+            "make": make,
+            "model": model,
+            "model_code": specs.get("model_code", NOT_AVAILABLE),
+            "year": specs.get("year", NOT_AVAILABLE),
+            "fob_price": price or NOT_AVAILABLE,
+            "currency": currency or NOT_AVAILABLE,
+            "mileage_km": specs.get("mileage_km", NOT_AVAILABLE),
+            "engine_size_cc": specs.get("engine_size_cc", NOT_AVAILABLE),
+            "engine_number": specs.get("engine_number", NOT_AVAILABLE),
+            "chassis_number": specs.get("chassis_number", NOT_AVAILABLE),
+            "transmission": specs.get("transmission", NOT_AVAILABLE),
+            "fuel": specs.get("fuel", NOT_AVAILABLE),
+            "drivetrain": specs.get("drivetrain", NOT_AVAILABLE),
+            "steering": specs.get("steering", NOT_AVAILABLE),
+            "body_type": specs.get("body_type", NOT_AVAILABLE),
+            "body_length": specs.get("body_length", NOT_AVAILABLE),
+            "dimension": specs.get("dimension", NOT_AVAILABLE),
+            "doors": specs.get("doors", NOT_AVAILABLE),
+            "seats": specs.get("seats", NOT_AVAILABLE),
+            "colour": specs.get("colour", NOT_AVAILABLE),
+            "country": specs.get("country", NOT_AVAILABLE),
+            "features": features,
+            "description": description,
+            "meta_title": meta_title,
+            "meta_description": meta_description,
+            "image_urls": NOT_AVAILABLE,
+            "image_files": NOT_AVAILABLE,
+        }
+    )
+
+    row = apply_ai_if_enabled(row, config)
+    return row, image_urls
