@@ -5,7 +5,7 @@ import os
 import time
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pandas as pd
 import requests
@@ -27,7 +27,11 @@ GITHUB_REPO = str(secret("GITHUB_REPO", "")).strip()
 GITHUB_BRANCH = str(secret("GITHUB_BRANCH", "main")).strip()
 WORKFLOW_FILE = "scrape.yml"
 
-st.set_page_config(page_title="Vehicle Listing Extractor", page_icon="🚗", layout="wide")
+st.set_page_config(
+    page_title="Vehicle Listing Extractor",
+    page_icon="🚗",
+    layout="wide",
+)
 
 for key, value in {
     "job_submitted": False,
@@ -131,10 +135,6 @@ def get_run_artifacts(run_id):
 
 
 def download_artifact_zip(artifact_id):
-    """
-    GitHub artifact API 302 redirect karta hai signed URL par.
-    Isliye pehle redirect manually follow karte hain bina Authorization header ke.
-    """
     api_url = (
         f"https://api.github.com/repos/{GITHUB_REPO}/actions/"
         f"artifacts/{artifact_id}/zip"
@@ -157,9 +157,6 @@ def download_artifact_zip(artifact_id):
 
 
 def extract_artifact_outputs(artifact_zip_bytes):
-    """
-    Artifact zip ke andar se vehicles.csv aur vehicle_images.zip nikalta hai.
-    """
     result = {
         "csv_bytes": None,
         "csv_name": None,
@@ -179,7 +176,9 @@ def extract_artifact_outputs(artifact_zip_bytes):
                     result["images_zip_name"] = os.path.basename(name)
                 elif low.endswith("run.log"):
                     try:
-                        result["log_text"] = zf.read(name).decode("utf-8", errors="replace")
+                        result["log_text"] = zf.read(name).decode(
+                            "utf-8", errors="replace"
+                        )
                     except Exception:
                         pass
     except Exception as exc:
@@ -340,8 +339,8 @@ if st.session_state.get("job_submitted"):
         st.info(err)
     elif run:
         run_id = run.get("id")
-        status = run.get("status")          # queued, in_progress, completed
-        conclusion = run.get("conclusion")  # success, failure, cancelled, None
+        status = run.get("status")
+        conclusion = run.get("conclusion")
         html_url = run.get("html_url", "")
         created_at = run.get("created_at", "")
 
@@ -380,11 +379,10 @@ if st.session_state.get("job_submitted"):
                     st.markdown(f"### 📦 Artifact: `{art_name}` ({size_kb:.1f} KB)")
 
                     cache_key = f"artifact_{art_id}"
+
+                    # Success par auto-load kar do
                     if cache_key not in st.session_state["artifact_cache"]:
-                        if refresh_now or st.button(
-                            f"⬇️ Load & Download {art_name}",
-                            key=f"load_{art_id}",
-                        ):
+                        if refresh_now or conclusion == "success":
                             with st.spinner("Artifact download ho raha hai..."):
                                 try:
                                     raw_zip = download_artifact_zip(art_id)
@@ -401,7 +399,6 @@ if st.session_state.get("job_submitted"):
                         raw_zip = cached["raw_zip"]
                         extracted = cached["extracted"]
 
-                        # Full artifact zip
                         st.download_button(
                             label=f"⬇️ Download Full Artifact ({art_name}.zip)",
                             data=raw_zip,
@@ -410,7 +407,6 @@ if st.session_state.get("job_submitted"):
                             key=f"dl_full_{art_id}",
                         )
 
-                        # vehicles.csv direct
                         if extracted.get("csv_bytes"):
                             csv_name = extracted.get("csv_name") or "vehicles.csv"
                             st.download_button(
@@ -421,18 +417,30 @@ if st.session_state.get("job_submitted"):
                                 key=f"dl_csv_{art_id}",
                             )
 
-                            # CSV Preview
                             try:
-                                df = pd.read_csv(io.BytesIO(extracted["csv_bytes"]))
-                                st.write(f"**CSV Rows:** {len(df)} | **Columns:** {len(df.columns)}")
-                                st.dataframe(df.head(10), use_container_width=True)
+                                df = pd.read_csv(
+                                    io.BytesIO(extracted["csv_bytes"]),
+                                    dtype=str,
+                                    keep_default_na=False,
+                                )
+                                st.write(
+                                    f"**CSV Rows:** {len(df)} | **Columns:** {len(df.columns)}"
+                                )
+                                st.dataframe(
+                                    df.head(10),
+                                    use_container_width=True,
+                                )
                             except Exception as exc:
                                 st.warning(f"CSV preview error: {exc}")
 
-                        # vehicle_images.zip direct
                         if extracted.get("images_zip_bytes"):
-                            img_name = extracted.get("images_zip_name") or "vehicle_images.zip"
-                            img_size_mb = len(extracted["images_zip_bytes"]) / (1024 * 1024)
+                            img_name = (
+                                extracted.get("images_zip_name")
+                                or "vehicle_images.zip"
+                            )
+                            img_size_mb = len(extracted["images_zip_bytes"]) / (
+                                1024 * 1024
+                            )
                             st.download_button(
                                 label=f"⬇️ Download {img_name} ({img_size_mb:.2f} MB)",
                                 data=extracted["images_zip_bytes"],
@@ -443,7 +451,6 @@ if st.session_state.get("job_submitted"):
                         else:
                             st.info("Is artifact mein vehicle_images.zip nahi mila.")
 
-                        # run.log preview
-                        if extracted.get("log_text") and conclusion != "success":
-                            with st.expander("📜 run.log"):
-                                st.code(extracted["log_text"][-5000:])
+                        if extracted.get("log_text"):
+                            with st.expander("📜 run.log", expanded=False):
+                                st.code(extracted["log_text"][-8000:])
