@@ -37,7 +37,6 @@ PRODUCT_TYPES = {"Product", "Car", "Vehicle", "Automobile", "MotorVehicle"}
 # Helpers
 # ============================================================
 def visible_text(soup):
-    """Script/style/noscript hata kar visible text return karta hai."""
     clone = BeautifulSoup(str(soup), "lxml")
     for tag in clone(["script", "style", "noscript", "svg"]):
         tag.decompose()
@@ -89,6 +88,7 @@ def _pretty_brand(value):
         "li auto": "Li Auto",
         "li-auto": "Li Auto",
         "formula leopard": "Formula Leopard",
+        "formula-leopard": "Formula Leopard",
     }
     if key in mapping:
         return mapping[key]
@@ -238,7 +238,6 @@ def _extract_price_from_text(text, default_currency=NOT_AVAILABLE):
 
 
 def parse_lines_pairs(lines, labels):
-    """Lines me se label/value pairs nikalta hai (2-column table cells ke liye)."""
     label_map = {}
     for l in labels:
         k = l.lower().strip()
@@ -308,7 +307,6 @@ def parse_lines_pairs(lines, labels):
 
 
 def extract_table_pairs_from_soup(soup):
-    """Generic table/li pairs (jiya jaftim/generic ke liye)."""
     clone = clean_visible_soup(soup)
     pairs = {}
     for tr in clone.find_all("tr"):
@@ -429,14 +427,12 @@ def parse_sbt_japan(soup, url):
     row = {"specs": {}}
     specs = row["specs"]
 
-    # Stock ID
     m = re.search(r"Stock\s*Id\s*[:\-]?\s*([A-Z0-9]+)", text_all, re.I)
     if not m:
         m = re.search(r"/used-cars/[^/]+/[^/]+/([A-Za-z0-9-]+)", urlparse(url).path)
     if m:
         row["source_stock_id"] = m.group(1)
 
-    # Title & Meta Title
     h1 = soup.find("h1")
     title = clean_text(h1.get_text(" ", strip=True)) if h1 else ""
     ogt = soup.find("meta", property="og:title")
@@ -455,7 +451,6 @@ def parse_sbt_japan(soup, url):
     meta_desc_tag = soup.find("meta", attrs={"name": "description"})
     row["meta_description"] = clean_text(meta_desc_tag.get("content")) if meta_desc_tag and meta_desc_tag.get("content") else NOT_AVAILABLE
 
-    # Make/Model from URL (/used-cars/make/model/stock)
     segments = [s for s in urlparse(url).path.strip("/").split("/") if s]
     if "used-cars" in segments:
         idx = segments.index("used-cars")
@@ -464,10 +459,8 @@ def parse_sbt_japan(soup, url):
         if idx + 2 < len(segments):
             row["model"] = _pretty_model(segments[idx + 2])
 
-    # Header block for price/icons
     header = text_all.split("Vehicle Details")[0] if "Vehicle Details" in text_all else text_all[:4000]
 
-    # Price: prefer numeric in Vehicle Price; avoid Ask overriding numeric
     price = NOT_AVAILABLE
     currency = NOT_AVAILABLE
     pm_num = re.search(
@@ -507,7 +500,6 @@ def parse_sbt_japan(soup, url):
     row["fob_price"] = price
     row["currency"] = currency
 
-    # Icon row
     mil = re.search(r"Mileage\s*([\d,]+)\s*km", header, re.I)
     if mil:
         specs["mileage_km"] = clean_number(mil.group(1))
@@ -533,7 +525,6 @@ def parse_sbt_japan(soup, url):
     if sts:
         specs["seats"] = sts.group(1)
 
-    # Vehicle Details block
     vd_m = re.search(r"Vehicle\s+Details\s*(.*?)(?:Specifications|Car Options)", text_all, re.S | re.I)
     if vd_m:
         vd_lines = [clean_text(x) for x in vd_m.group(1).splitlines() if clean_text(x)]
@@ -552,7 +543,6 @@ def parse_sbt_japan(soup, url):
         if vd_low.get("seats"):
             specs["seats"] = clean_number(vd_low["seats"])
 
-    # Specifications block
     sp_m = re.search(r"Specifications\s*(.*?)(?:Car Options)", text_all, re.S | re.I)
     if sp_m:
         sp_lines = [clean_text(x) for x in sp_m.group(1).splitlines() if clean_text(x)]
@@ -571,7 +561,6 @@ def parse_sbt_japan(soup, url):
             if m3v:
                 specs["dimension"] = m3v
 
-    # Subheader year/bodytype if missing
     sub_m = re.search(r"\b([A-Z0-9-]+)\s+(20\d{2})\s+([A-Za-z ]+)", header)
     if sub_m:
         if "year" not in specs:
@@ -581,19 +570,16 @@ def parse_sbt_japan(soup, url):
             if bt and len(bt) < 30:
                 specs["body_type"] = bt
 
-    # Year fallback from title
     if "year" not in specs:
         yr = extract_year(title)
         if yr:
             specs["year"] = yr
 
-    # Engine fallback from title (e.g. 4.0L V6)
     if not specs.get("engine_size_cc"):
         ml = re.search(r"(\d+(?:\.\d+)?)\s*L\b", title, re.I)
         if ml:
             specs["engine_size_cc"] = str(int(round(float(ml.group(1)) * 1000)))
 
-    # Country from Inventory location
     loc_m = re.search(r"Inventory\s*location\s*[:\-]?\s*([^\n]+)", text_all, re.I)
     if loc_m:
         loc = clean_text(loc_m.group(1))
@@ -614,7 +600,6 @@ def parse_sbt_japan(soup, url):
             else:
                 row["country"] = last.title()
 
-    # Features: active options only
     features = []
     seen = set()
 
@@ -656,7 +641,6 @@ def parse_sbt_japan(soup, url):
 
     row["features"] = join_pipe(features[:60]) if features else NOT_AVAILABLE
 
-    # Remarks -> description (strict: only Remarks block, never page dump)
     remarks_text = ""
     for el in soup.find_all(string=re.compile(r"^\s*Remarks\s*$", re.I)):
         parent = el.parent
@@ -688,7 +672,6 @@ def parse_sbt_japan(soup, url):
             remarks_text = ""
     row["description"] = f"<p>{remarks_text}</p>" if remarks_text else NOT_AVAILABLE
 
-    # Images
     stock_id = row.get("source_stock_id")
     image_urls = []
     seen_img = set()
@@ -732,7 +715,6 @@ def parse_beforward(soup, url):
     meta_desc_tag = soup.find("meta", attrs={"name": "description"})
     row["meta_description"] = clean_text(meta_desc_tag.get("content")) if meta_desc_tag and meta_desc_tag.get("content") else NOT_AVAILABLE
 
-    # FOB Price only
     price = NOT_AVAILABLE
     pm = re.search(r"\bPrice\b\s*\n?\s*(Ask|(?:US\$|USD|\$)\s*[\d,]+(?:\.\d+)?)", header, re.I)
     if pm:
@@ -812,7 +794,6 @@ def parse_beforward(soup, url):
         if re.search(r"\b(SUV|Minivan|Hatchback|Sedan|Van|Coupe|Truck|Pickup|Wagon|Bus|Machinery|Excavator|Loader|Tractor)\b", vc, re.I):
             specs["body_type"] = vc if vc.isupper() else vc.title()
 
-    # Header summary fallback e.g. "1500 SUV AT 4WD 5 SEATS 5 DOORS"
     if "seats" not in specs:
         ms = re.search(r"\b(\d+)\s*SEATS?\b", header, re.I)
         if ms:
@@ -919,12 +900,10 @@ def parse_japan_partner(soup, url):
 
     header = text_all.split("GENERAL CHARACTERISTICS")[0] if "GENERAL CHARACTERISTICS" in text_all else text_all[:4000]
 
-    # Stock ID
     m = re.search(r"STOCK\s*NO\.?\s*(\d+)", header, re.I)
     if m:
         row["source_stock_id"] = m.group(1)
 
-    # Title
     h1 = soup.find("h1")
     title = clean_text(h1.get_text(" ", strip=True)) if h1 else ""
     if not title:
@@ -932,7 +911,6 @@ def parse_japan_partner(soup, url):
         title = clean_text(tm.group(1)) if tm else NOT_AVAILABLE
     row["title"] = title
 
-    # Meta
     ogt = soup.find("meta", property="og:title")
     row["meta_title"] = clean_text(ogt.get("content")) if ogt and ogt.get("content") else title
     mdesc = soup.find("meta", attrs={"name": "description"})
@@ -940,7 +918,6 @@ def parse_japan_partner(soup, url):
     row["meta_description"] = meta_desc or NOT_AVAILABLE
     row["description"] = f"<p>{meta_desc}</p>" if meta_desc else NOT_AVAILABLE
 
-    # Price (only Price $, not Fob charge/total)
     pm = re.search(r"\bPrice\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d+)?)", header, re.I)
     if pm:
         row["fob_price"] = clean_number(pm.group(1))
@@ -948,7 +925,6 @@ def parse_japan_partner(soup, url):
         row["fob_price"] = NOT_AVAILABLE
     row["currency"] = "USD" if row["fob_price"] != NOT_AVAILABLE else NOT_AVAILABLE
 
-    # General Characteristics block
     gm = re.search(r"GENERAL\s+CHARACTERISTICS\s*(.*?)(?:CONDITION\s+OF|AIR\s+BAGS|OPTIONS\s+OF)", text_all, re.S | re.I)
     block = gm.group(1) if gm else ""
     block_lines = [clean_text(x) for x in block.splitlines() if clean_text(x)]
@@ -960,7 +936,6 @@ def parse_japan_partner(soup, url):
     pairs = parse_lines_pairs(block_lines, labels)
     low = {k.lower(): v for k, v in pairs.items()}
 
-    # Year
     if low.get("first registration"):
         yr = extract_year(low["first registration"])
         if yr:
@@ -974,55 +949,44 @@ def parse_japan_partner(soup, url):
         if yr:
             specs["year"] = yr
 
-    # Engine type -> engine_number
     if low.get("engine type"):
         specs["engine_number"] = clean_text(low["engine type"])
 
-    # Type -> model_code (overrides Grade)
     if low.get("grade"):
         specs["model_code"] = clean_text(low["grade"])
     if low.get("type"):
         specs["model_code"] = clean_text(low["type"])
 
-    # Transmission
     if low.get("transmission"):
         specs["transmission"] = _map_trans(low["transmission"])
 
-    # Fuel
     if low.get("fuel"):
         specs["fuel"] = _map_fuel(low["fuel"])
 
-    # Capacity -> seats
     if low.get("capacity"):
         m_seat = re.search(r"(\d+)", low["capacity"])
         if m_seat:
             specs["seats"] = m_seat.group(1)
 
-    # Color
     if low.get("color"):
         specs["colour"] = _clean_colour(low["color"])
 
-    # Chassis No (masked -> Not Available)
     if low.get("chassis no"):
         ch = clean_text(low["chassis no"]).strip(" :#")
         if "*" not in ch and ch not in ("", "-"):
             specs["chassis_number"] = ch
 
-    # Displacement
     if low.get("displacement"):
         disp = clean_number(low["displacement"])
         if disp and int(float(disp)) > 0:
             specs["engine_size_cc"] = str(int(float(disp)))
 
-    # Drive
     if low.get("drive"):
         specs["drivetrain"] = _map_drive(low["drive"])
 
-    # Steering Wheel
     if low.get("steering wheel"):
         specs["steering"] = _map_steering(low["steering wheel"])
 
-    # Mileage (skip 80Hr / hours for machinery)
     if low.get("mileage"):
         mv = clean_text(low["mileage"])
         if re.search(r"(?i)(?:thr|hours?|hrs?)\b", mv):
@@ -1038,12 +1002,10 @@ def parse_japan_partner(soup, url):
                 if mm2 and "mile" not in mv.lower():
                     specs["mileage_km"] = clean_number(mm2.group(1))
 
-    # Vehicle Type -> body_type
     if low.get("vehicle type"):
         vt = clean_text(low["vehicle type"])
         specs["body_type"] = vt.title() if vt.islower() else vt
 
-    # Condition -> new_or_used
     cm = re.search(r"Condition\s*\n?\s*(used|new)\b", text_all, re.I)
     if cm:
         nu = explicit_new_used(cm.group(1))
@@ -1054,7 +1016,6 @@ def parse_japan_partner(soup, url):
         if nu != NOT_AVAILABLE:
             row["new_or_used"] = nu
 
-    # Features: Special Notes + OPTIONS line
     features = []
     seen = set()
 
@@ -1094,7 +1055,6 @@ def parse_japan_partner(soup, url):
 
     row["features"] = join_pipe(features[:60]) if features else NOT_AVAILABLE
 
-    # Make/Model from URL /Auto/<id>/<Make>/<Model>/
     segments = [s for s in urlparse(url).path.strip("/").split("/") if s]
     if "Auto" in segments:
         idx = segments.index("Auto")
@@ -1105,7 +1065,6 @@ def parse_japan_partner(soup, url):
 
     row["country"] = "Japan"
 
-    # Images (main folder only)
     folder = None
     og_img = soup.find("meta", property="og:image")
     if og_img and og_img.get("content"):
@@ -1140,12 +1099,10 @@ def parse_one2car(soup, url):
     row = {"specs": {}}
     specs = row["specs"]
 
-    # Stock ID from URL
     m = re.search(r"/(\d{6,})", url)
     if m:
         row["source_stock_id"] = m.group(1)
 
-    # Title
     h1 = soup.find("h1")
     title = clean_text(h1.get_text(" ", strip=True)) if h1 else NOT_AVAILABLE
     if title == NOT_AVAILABLE:
@@ -1154,14 +1111,12 @@ def parse_one2car(soup, url):
             title = clean_text(ogt.get("content"))
     row["title"] = title
 
-    # Meta
     ogt = soup.find("meta", property="og:title")
     row["meta_title"] = clean_text(ogt.get("content")) if ogt and ogt.get("content") else title
     mdesc = soup.find("meta", attrs={"name": "description"})
     meta_desc = clean_text(mdesc.get("content")) if mdesc and mdesc.get("content") else ""
     row["meta_description"] = meta_desc or NOT_AVAILABLE
 
-    # data-listing JSON (condition, year, make, model, price)
     for el in soup.find_all(attrs={"data-listing": True}):
         raw = el.get("data-listing")
         if not raw:
@@ -1190,21 +1145,26 @@ def parse_one2car(soup, url):
                 row["fob_price"] = clean_number(data.get("price"))
                 row["currency"] = "THB"
 
-    # Description: Seller Notes only
+    # Description: Seller Notes only, clean HTML (no <html><body> wrapper)
     desc_html = ""
     desc_node = soup.select_one('span[itemprop="description"]') or soup.select_one("#c-tab__pane-desc")
     if desc_node:
-        dsoup = BeautifulSoup(desc_node.decode_contents(), "lxml")
+        raw_fragment = desc_node.decode_contents()
+        dsoup = BeautifulSoup(raw_fragment, "html.parser")
+
         for el in dsoup.find_all(string=re.compile(r"Say\s+One2car\.com\s+for\s+the\s+best\s+deal", re.I)):
             parent = el.parent
-            if parent and parent.name == "span" and len(parent.get_text(strip=True)) < 50:
+            if parent and parent.name == "span" and len(parent.get_text(strip=True)) < 60:
                 parent.decompose()
             else:
                 el.extract()
+
         for a in dsoup.find_all("a"):
             a.replace_with(a.get_text(" ", strip=True))
+
         for tag in dsoup(["script", "style", "iframe", "img", "noscript", "svg"]):
             tag.decompose()
+
         allowed = {
             "p", "br", "strong", "b", "em", "i",
             "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -1217,18 +1177,30 @@ def parse_one2car(soup, url):
                 tag.unwrap()
             else:
                 tag.attrs = {}
-        html_str = "".join(str(c) for c in dsoup.contents).strip()
+
+        parts = []
+        for child in dsoup.contents:
+            name = getattr(child, "name", None)
+            if name in ("html", "body"):
+                parts.append(child.decode_contents())
+            else:
+                parts.append(str(child))
+
+        html_str = "".join(parts).strip()
+        html_str = re.sub(r"</?(?:html|body)[^>]*>", "", html_str, flags=re.I).strip()
         html_str = re.sub(r"^(<br\s*/?>\s*)+", "", html_str, flags=re.I)
+        html_str = re.sub(r"(<br\s*/?>\s*)+$", "", html_str, flags=re.I)
+
         if html_str:
             if not re.search(r"<(p|h[1-6]|ul|ol|table)\b", html_str, re.I):
                 html_str = f"<p>{html_str}</p>"
             desc_html = html_str
+
     if not desc_html and meta_desc:
         desc_html = f"<p>{meta_desc}</p>"
     row["description"] = desc_html or NOT_AVAILABLE
     desc_plain = BeautifulSoup(desc_html, "lxml").get_text(" ", strip=True) if desc_html else ""
 
-    # Specifications pane
     spec_pane = soup.select_one("#tab-specifications")
     if spec_pane:
         for div in spec_pane.select("div.u-border-bottom"):
@@ -1274,7 +1246,6 @@ def parse_one2car(soup, url):
                 if "*" not in value:
                     specs["chassis_number"] = value
 
-    # Make / Model fallback from title
     brands = [
         "Mercedes-Benz", "Mercedes Benz", "Suzuki", "Isuzu", "Ford", "Toyota",
         "Honda", "Nissan", "Mitsubishi", "Mazda", "Hyundai", "BMW", "MG",
@@ -1294,13 +1265,11 @@ def parse_one2car(soup, url):
             if model_token:
                 row["model"] = clean_text(model_token).upper() if len(model_token) <= 4 else _pretty_model(model_token)
 
-    # Year fallback
     if "year" not in specs:
         yr = extract_year(title)
         if yr:
             specs["year"] = yr
 
-    # Price
     if row.get("fob_price") in (None, NOT_AVAILABLE):
         mp = re.search(r"ราคา\s*([\d,]+)\s*บาท", desc_plain, re.I)
         if mp:
@@ -1321,7 +1290,6 @@ def parse_one2car(soup, url):
                 row["fob_price"] = clean_number(val)
                 row["currency"] = "THB"
 
-    # Mileage fallback from header before Seller Notes
     if "mileage_km" not in specs:
         header_text = text_all.split("Seller Notes")[0] if "Seller Notes" in text_all else text_all[:2000]
         m_mil = re.search(r"([\d,]{3,})\s*km\b", header_text, re.I)
@@ -1332,13 +1300,11 @@ def parse_one2car(soup, url):
         if mm:
             specs["mileage_km"] = clean_number(mm.group(1))
 
-    # Engine fallback from title
     if "engine_size_cc" not in specs:
         ml = re.search(r"(\d\.\d)\s*(?:L)?", title)
         if ml:
             specs["engine_size_cc"] = str(int(round(float(ml.group(1)) * 1000)))
 
-    # Transmission / Fuel / Body / Colour fallback
     if "transmission" not in specs:
         if re.search(r"\bMT\b|\bManual\b", title, re.I) or "เกียร์ธรรมดา" in desc_plain:
             specs["transmission"] = "Manual"
@@ -1382,7 +1348,6 @@ def parse_one2car(soup, url):
         elif re.search(r"น้ำเงิน|blue", color_text, re.I):
             specs["colour"] = "Blue"
 
-    # Model code from Thai description parentheses e.g. (AP416PUM14058)
     if "model_code" not in specs and desc_plain:
         m_mc = re.search(r"\(([A-Z0-9]{8,})\)", desc_plain)
         if m_mc:
@@ -1390,7 +1355,6 @@ def parse_one2car(soup, url):
 
     row["country"] = "Thailand"
 
-    # Images: full HTML regex for gallery folder
     html_str = str(soup)
     folder = None
     mf = re.search(r"/(\d+)/gallery_", html_str)
@@ -1418,6 +1382,132 @@ def parse_one2car(soup, url):
                         image_urls.append(u2)
     row["image_urls"] = image_urls[:30]
     row["specs"] = specs
+    return row
+
+
+# ============================================================
+# SITE 5: GUAZI
+# ============================================================
+def parse_guazi(soup, url):
+    row = parse_generic(soup, url)
+    specs = row.setdefault("specs", {})
+
+    path = urlparse(url).path
+    slug = path.rsplit("/", 1)[-1]
+    slug = re.sub(r"\.html$", "", slug, flags=re.I)
+    slug = slug.strip("-").lower()
+    parts = [p for p in slug.split("-") if p]
+
+    if parts:
+        last_tok = parts[-1]
+        if re.fullmatch(r"[a-z0-9]{6,}", last_tok) and not re.fullmatch(r"\d+", last_tok):
+            if row.get("source_stock_id") in (None, "", NOT_AVAILABLE):
+                row["source_stock_id"] = last_tok.upper()
+
+    m_year = re.search(r"\b(19[5-9]\d|20[0-2]\d)\b", slug)
+    if m_year and "year" not in specs:
+        specs["year"] = m_year.group(1)
+
+    m_km = re.search(r"(\d+)\s*km", slug, re.I)
+    if m_km and "mileage_km" not in specs:
+        specs["mileage_km"] = m_km.group(1)
+
+    if "engine_size_cc" not in specs:
+        m_eng = re.search(r"(?:^|-)(\d{1,2}(?:[._-]\d)?)l(?:-|$)", slug, re.I)
+        if m_eng:
+            raw_eng = m_eng.group(1).replace("-", ".").replace("_", ".")
+            try:
+                val = float(raw_eng)
+                if val >= 10:
+                    val = val / 10.0
+                specs["engine_size_cc"] = str(int(round(val * 1000)))
+            except Exception:
+                pass
+
+    if "transmission" not in specs:
+        if re.search(r"(?:^|-)(?:at|automatic)(?:-|$)", slug, re.I):
+            specs["transmission"] = "Automatic"
+        elif re.search(r"(?:^|-)(?:mt|manual)(?:-|$)", slug, re.I):
+            specs["transmission"] = "Manual"
+
+    if "drivetrain" not in specs:
+        m_dr = re.search(r"(?:^|-)(\dwd|awd)(?:-|$)", slug, re.I)
+        if m_dr:
+            specs["drivetrain"] = _map_drive(m_dr.group(1))
+
+    if "seats" not in specs:
+        m_seats = re.search(r"(\d+)\s*seats?\b", slug, re.I)
+        if m_seats:
+            specs["seats"] = m_seats.group(1)
+
+    if "colour" not in specs:
+        for col in [
+            "white", "black", "silver", "grey", "gray", "red", "blue",
+            "green", "brown", "gold", "orange", "purple", "yellow", "beige",
+        ]:
+            if re.search(r"(?:^|-)" + col + r"(?:-|$)", slug, re.I):
+                specs["colour"] = _clean_colour(col)
+                break
+
+    known_brands = [
+        "bmw", "mitsubishi", "toyota", "honda", "nissan", "audi",
+        "mercedes-benz", "mercedes", "volkswagen", "vw", "ford",
+        "chevrolet", "hyundai", "kia", "mazda", "subaru", "lexus",
+        "porsche", "volvo", "land-rover", "li-auto", "formula-leopard",
+        "byd", "geely", "chery", "haval", "changan", "nio", "xpeng",
+    ]
+    if parts:
+        for kb in sorted(known_brands, key=len, reverse=True):
+            if slug.startswith(kb + "-"):
+                if row.get("make") in (None, "", NOT_AVAILABLE):
+                    row["make"] = _pretty_brand(kb)
+                rest = slug[len(kb) + 1:]
+                rest_parts = [p for p in rest.split("-") if p]
+                if rest_parts and row.get("model") in (None, "", NOT_AVAILABLE):
+                    model_tokens = []
+                    for p in rest_parts:
+                        if (
+                            re.fullmatch(r"(19|20)\d{2}", p)
+                            or "km" in p
+                            or p in ("at", "mt")
+                            or re.fullmatch(r"\d{1,2}l", p)
+                            or re.fullmatch(r"\dwd", p)
+                            or p == "seats"
+                        ):
+                            break
+                        model_tokens.append(p)
+                    if model_tokens:
+                        row["model"] = _pretty_model("-".join(model_tokens[:2]))
+                break
+
+    if row.get("title") in (None, "", NOT_AVAILABLE):
+        t_parts = []
+        if row.get("year") not in (None, "", NOT_AVAILABLE):
+            t_parts.append(str(row["year"]))
+        elif specs.get("year"):
+            t_parts.append(str(specs["year"]))
+        if row.get("make") not in (None, "", NOT_AVAILABLE):
+            t_parts.append(str(row["make"]))
+        if row.get("model") not in (None, "", NOT_AVAILABLE):
+            t_parts.append(str(row["model"]))
+        row["title"] = " ".join(t_parts) or NOT_AVAILABLE
+
+    if row.get("description") in (None, "", NOT_AVAILABLE):
+        meta_desc = row.get("meta_description")
+        if meta_desc and meta_desc != NOT_AVAILABLE:
+            row["description"] = f"<p>{meta_desc}</p>"
+
+    if not row.get("image_urls"):
+        html_str = str(soup)
+        found = []
+        for m in re.finditer(r"https?://[^\"'\s<>]+\.(?:jpg|jpeg|png|webp)(?:\?[^\"'\s<>]*)?", html_str, re.I):
+            u = m.group(0).replace("&amp;", "&")
+            if not any(w in u.lower() for w in BAD_IMAGE_WORDS):
+                clean_u = u.split("?")[0]
+                if clean_u not in found:
+                    found.append(clean_u)
+        row["image_urls"] = found[:30]
+
     return row
 
 
@@ -1652,6 +1742,8 @@ def build_vehicle_row(url, html, config):
         parsed = parse_japan_partner(soup, url)
     elif "one2car.com" in netloc:
         parsed = parse_one2car(soup, url)
+    elif "guazi.com" in netloc:
+        parsed = parse_guazi(soup, url)
     else:
         parsed = parse_generic(soup, url)
 
