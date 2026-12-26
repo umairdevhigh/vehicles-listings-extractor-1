@@ -29,6 +29,9 @@ BLOCK_TERMS = (
     "incapsula incident id",
     "akamai bot manager",
     "enable javascript and cookies to continue",
+    "javascript is disabled",
+    "please enable javascript",
+    "enable javascript to run",
 )
 
 
@@ -54,33 +57,25 @@ def _headers(referer=None):
 def _looks_blocked(html, status=None):
     if status is not None and status >= 400:
         return True
-
     low = (html or "").lower()
     if not low.strip():
         return True
-
     if any(term in low for term in BLOCK_TERMS):
         return True
-
     try:
         soup = BeautifulSoup(html, "lxml")
         title = (soup.title.get_text(" ", strip=True) if soup.title else "").lower()
         if any(
             x in title
             for x in (
-                "403 forbidden",
-                "404 not found",
-                "access denied",
-                "just a moment",
-                "attention required",
-                "blocked",
-                "captcha",
+                "403 forbidden", "404 not found", "access denied",
+                "just a moment", "attention required", "blocked",
+                "captcha", "javascript is disabled", "enable javascript",
             )
         ):
             return True
     except Exception:
         pass
-
     return False
 
 
@@ -106,12 +101,8 @@ def _fetch_direct(url, timeout):
 
 def _fetch_curl(url, timeout):
     from curl_cffi import requests as curl_requests
-
     response = curl_requests.get(
-        url,
-        headers=_headers(),
-        impersonate="chrome",
-        timeout=timeout,
+        url, headers=_headers(), impersonate="chrome", timeout=timeout
     )
     if response.status_code == 200 and not _looks_blocked(response.text, response.status_code):
         return response.text, str(response.url), "curl_cffi"
@@ -120,7 +111,6 @@ def _fetch_curl(url, timeout):
 
 def _fetch_playwright(url, config):
     from playwright.sync_api import sync_playwright
-
     timeout_ms = int(config.get("playwright_timeout_ms", 60000))
     wait_after = int(config.get("playwright_wait_ms", 3000))
 
@@ -151,12 +141,10 @@ def _fetch_playwright(url, config):
             """
         )
         page = context.new_page()
-
         try:
             response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             status = response.status if response else 200
             page.wait_for_timeout(wait_after)
-
             try:
                 page.wait_for_load_state("networkidle", timeout=8000)
             except Exception:
@@ -168,13 +156,10 @@ def _fetch_playwright(url, config):
                 except Exception:
                     page.wait_for_timeout(1500)
                     continue
-
                 if not _looks_blocked(html, status):
                     final_url = page.url
                     browser.close()
                     return html, final_url, "playwright"
-
-                # Cloudflare/challenge ka wait
                 page.wait_for_timeout(2500)
                 try:
                     response2 = page.reload(wait_until="domcontentloaded", timeout=30000)
@@ -185,14 +170,12 @@ def _fetch_playwright(url, config):
 
             browser.close()
             raise FetchError("playwright blocked")
-
         except FetchError:
             try:
                 browser.close()
             except Exception:
                 pass
             raise
-
         except Exception as exc:
             try:
                 browser.close()
@@ -203,14 +186,20 @@ def _fetch_playwright(url, config):
 
 def _fetch_jina(url, timeout):
     jina_url = f"https://r.jina.ai/{url}"
-    headers = {
-        "Accept": "text/html,text/plain,*/*",
-        "X-Return-Format": "html",
-    }
+    headers = {"Accept": "text/html,text/plain,*/*", "X-Return-Format": "html"}
     response = requests.get(jina_url, headers=headers, timeout=max(timeout, 60))
     text = response.text or ""
-    if response.status_code == 200 and text and not _looks_blocked(text):
-        return text, url, "jina"
+    if response.status_code == 200 and text:
+        low = text.lower()
+        # JS-disabled shell / markdown fallback reject
+        if "javascript is disabled" in low or "enable javascript" in low:
+            raise FetchError("jina JS-disabled shell")
+        if len(text.strip()) < 250:
+            raise FetchError("jina too short")
+        if "<html" not in low and "<div" not in low and "<table" not in low and "<body" not in low:
+            raise FetchError("jina not html")
+        if not _looks_blocked(text):
+            return text, url, "jina"
     raise FetchError(f"jina blocked/failed HTTP {response.status_code}")
 
 
@@ -218,7 +207,6 @@ def _fetch_translate_proxy(url, timeout):
     t_url = _google_translate_url(url)
     if not t_url:
         raise FetchError("translate proxy url failed")
-
     response = requests.get(t_url, headers=_headers(), timeout=timeout)
     if response.status_code == 200 and not _looks_blocked(response.text, response.status_code):
         return response.text, url, "translate_proxy"
@@ -229,37 +217,17 @@ def fetch_html(url, config):
     timeout = int(config.get("timeout", 30))
     errors = []
 
-    # 1) Direct requests
-    try:
-        return _fetch_direct(url, timeout)
-    except Exception as exc:
-        errors.append(str(exc))
-
-    # 2) curl_cffi
-    if config.get("use_curl_cffi", True):
+    for fn in (
+        lambda: _fetch_direct(url, timeout),
+        lambda: _fetch_curl(url, timeout) if config.get("use_curl_cffi", True) else (_ for _ in ()).throw(FetchError("disabled")),
+        lambda: _fetch_playwright(url, config) if config.get("use_playwright", True) else (_ for _ in ()).throw(FetchError("disabled")),
+        lambda: _fetch_jina(url, timeout),
+        lambda: _fetch_translate_proxy(url, timeout),
+    ):
         try:
-            return _fetch_curl(url, timeout)
+            return fn()
         except Exception as exc:
             errors.append(str(exc))
-
-    # 3) Stealth Playwright
-    if config.get("use_playwright", True):
-        try:
-            return _fetch_playwright(url, config)
-        except Exception as exc:
-            errors.append(str(exc))
-
-    # 4) Jina Reader free fallback
-    try:
-        return _fetch_jina(url, timeout)
-    except Exception as exc:
-        errors.append(str(exc))
-
-    # 5) Google Translate proxy fallback
-    try:
-        return _fetch_translate_proxy(url, timeout)
-    except Exception as exc:
-        errors.append(str(exc))
 
     raise FetchError(" | ".join(errors[-3:]))
 
@@ -293,12 +261,8 @@ def fetch_bytes(url, config):
 
     try:
         from curl_cffi import requests as curl_requests
-
         response = curl_requests.get(
-            url,
-            headers=headers,
-            impersonate="chrome",
-            timeout=timeout,
+            url, headers=headers, impersonate="chrome", timeout=timeout
         )
         if response.status_code == 200 and response.content:
             return response.content
