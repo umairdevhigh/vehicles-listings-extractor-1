@@ -54,10 +54,43 @@ def _na_if_empty(val):
     val = clean_text(val)
     if not val or val.lower() in (
         "-", "—", "–", "n/a", "na", "ask", "null", "none", "not available",
-        "unknown", "n/a/na", "not specified", "#", ":", "no",
+        "unknown", "n/a/na", "not specified", "#", ":", "no", "no.", "0",
     ):
         return NOT_AVAILABLE
     return val
+
+
+def _is_valid_stock_id(val):
+    if not val:
+        return False
+    v = clean_text(val)
+    if not v:
+        return False
+    low = v.lower()
+    if low in (
+        "hello", "hi", "signin", "sign in", "login", "register", "search",
+        "home", "contact", "menu", "close", "welcome", "guest",
+    ):
+        return False
+    if len(v) < 4:
+        return False
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9\-_]{3,}", v):
+        return False
+    return True
+
+
+def _is_reasonable_price(val):
+    if not val:
+        return False
+    try:
+        n = float(str(val).replace(",", ""))
+        if n < 50:
+            return False
+        if n > 100000000:
+            return False
+        return True
+    except Exception:
+        return False
 
 
 def _pretty_brand(value):
@@ -174,6 +207,8 @@ def _map_trans(val):
 
 def _map_fuel(val):
     v = str(val or "").lower()
+    if not v:
+        return NOT_AVAILABLE
     if "hybrid" in v and "petrol" in v:
         return "Hybrid (Petrol)"
     if "hybrid" in v and "diesel" in v:
@@ -184,19 +219,18 @@ def _map_fuel(val):
         return "Diesel"
     if "petrol" in v or "gasoline" in v:
         return "Petrol"
-    if "electric" in v:
+    if "electric" in v or re.search(r"\bev\b", v):
         return "Electric"
     if "lpg" in v:
         return "LPG"
     if "cng" in v:
         return "CNG"
-    res = normalize_fuel(val)
-    return res or NOT_AVAILABLE
+    return NOT_AVAILABLE
 
 
 def _clean_colour(val):
     val = clean_text(val)
-    if not val or val.lower() in ("-", "n/a", "unknown", "not available"):
+    if not val or val.lower() in ("-", "n/a", "unknown", "not available", "no.", "no"):
         return NOT_AVAILABLE
     low = val.lower()
     mapping = {
@@ -233,7 +267,9 @@ def _extract_price_from_text(text, default_currency=NOT_AVAILABLE):
     for pat, cur in patterns:
         m = re.search(pat, text, re.I)
         if m:
-            return clean_number(m.group(1)), cur
+            val = clean_number(m.group(1))
+            if _is_reasonable_price(val):
+                return val, cur
     return NOT_AVAILABLE, default_currency
 
 
@@ -413,8 +449,10 @@ def jsonld_fields(product):
     if isinstance(offers, list) and offers:
         offers = offers[0]
     if isinstance(offers, dict) and offers.get("price"):
-        fields["fob_price"] = clean_number(offers.get("price"))
-        fields["currency"] = clean_text(offers.get("priceCurrency")) or None
+        val = clean_number(offers.get("price"))
+        if _is_reasonable_price(val):
+            fields["fob_price"] = val
+            fields["currency"] = clean_text(offers.get("priceCurrency")) or None
 
     return {k: v for k, v in fields.items() if v not in (None, "", NOT_AVAILABLE)}
 
@@ -426,6 +464,13 @@ def parse_sbt_japan(soup, url):
     text_all = visible_text(soup)
     row = {"specs": {}}
     specs = row["specs"]
+
+    # URL structure — /used-cars/ implies used
+    path_lower = urlparse(url).path.lower()
+    if "/used-cars/" in path_lower or "/used-cars" in path_lower:
+        row["new_or_used"] = "used"
+    elif "/new-cars/" in path_lower:
+        row["new_or_used"] = "new"
 
     m = re.search(r"Stock\s*Id\s*[:\-]?\s*([A-Z0-9]+)", text_all, re.I)
     if not m:
@@ -642,6 +687,8 @@ def parse_sbt_japan(soup, url):
     row["features"] = join_pipe(features[:60]) if features else NOT_AVAILABLE
 
     remarks_text = ""
+    stock_id_val = (row.get("source_stock_id") or "").strip()
+
     for el in soup.find_all(string=re.compile(r"^\s*Remarks\s*$", re.I)):
         parent = el.parent
         txt = ""
@@ -664,12 +711,21 @@ def parse_sbt_japan(soup, url):
             txt = clean_text(matches[-1].group(1))
             if "I want to receive" not in txt and "Submit Stock Id" not in txt:
                 remarks_text = txt
+
+    # Validate remarks — reject boilerplate / stock id / too short
     if remarks_text:
         remarks_text = re.sub(r"I want to receive special promotions.*", "", remarks_text, flags=re.I).strip()
         remarks_text = re.sub(r"High quality is our pride.*", "", remarks_text, flags=re.I).strip()
         remarks_text = re.sub(r"Certified by 28-points.*", "", remarks_text, flags=re.I).strip()
         if remarks_text.lower() in ("", "sbt jpy 1.0k discount", "sbt jpy 2.0k discount"):
             remarks_text = ""
+        if stock_id_val and remarks_text.strip().upper() == stock_id_val.upper():
+            remarks_text = ""
+        if len(remarks_text.strip()) < 3:
+            remarks_text = ""
+        if re.fullmatch(r"[A-Z0-9\-_]{3,20}", remarks_text.strip()):
+            remarks_text = ""
+
     row["description"] = f"<p>{remarks_text}</p>" if remarks_text else NOT_AVAILABLE
 
     stock_id = row.get("source_stock_id")
@@ -715,16 +771,35 @@ def parse_beforward(soup, url):
     meta_desc_tag = soup.find("meta", attrs={"name": "description"})
     row["meta_description"] = clean_text(meta_desc_tag.get("content")) if meta_desc_tag and meta_desc_tag.get("content") else NOT_AVAILABLE
 
+    # FOB price — prefer main "Price" label near title, validate minimum
     price = NOT_AVAILABLE
     pm = re.search(r"\bPrice\b\s*\n?\s*(Ask|(?:US\$|USD|\$)\s*[\d,]+(?:\.\d+)?)", header, re.I)
     if pm:
         pval = clean_text(pm.group(1))
         if pval.lower() != "ask":
-            price, _ = _extract_price_from_text(pval, "USD")
+            val, _ = _extract_price_from_text(pval, "USD")
+            if _is_reasonable_price(val):
+                price = val
+
+    # Fallback: price near title (after title in header text)
+    if price == NOT_AVAILABLE and title != NOT_AVAILABLE:
+        title_pos = header.find(title)
+        if title_pos >= 0:
+            after = header[title_pos + len(title):]
+            pm2 = re.search(r"(?:US\$|USD|\$)\s*([\d,]+(?:\.\d+)?)", after, re.I)
+            if pm2:
+                val = clean_number(pm2.group(1))
+                if _is_reasonable_price(val):
+                    price = val
+
+    # Last fallback
     if price == NOT_AVAILABLE:
-        pm2 = re.search(r"(?:US\$|USD|\$)\s*([\d,]+(?:\.\d+)?)", header, re.I)
-        if pm2:
-            price = clean_number(pm2.group(1))
+        pm3 = re.search(r"(?:US\$|USD|\$)\s*([\d,]+(?:\.\d+)?)", header, re.I)
+        if pm3:
+            val = clean_number(pm3.group(1))
+            if _is_reasonable_price(val):
+                price = val
+
     row["fob_price"] = price
     row["currency"] = "USD" if price != NOT_AVAILABLE else NOT_AVAILABLE
 
@@ -735,37 +810,56 @@ def parse_beforward(soup, url):
     specs_lines = [clean_text(x) for x in specs_block.splitlines() if clean_text(x)]
 
     labels = [
-        "Ref No.", "Ref No", "Chassis #", "Chassis", "Model Code", "Transmission",
-        "Mileage", "Year", "Registration Year", "Engine", "Fuel", "Drive", "Steering",
-        "Ext. Color", "Ext.Color", "Color", "Seats", "Doors", "Dimension", "M3",
-        "Location", "Sub Ref No.", "Sub Ref No", "VehicleClass", "Body Type", "Weight",
+        "Ref No.", "Ref No", "Chassis #", "Chassis No.", "Chassis No", "Chassis",
+        "Model Code", "Transmission", "Mileage", "Year", "Registration Year",
+        "Engine", "Fuel", "Drive", "Steering",
+        "Ext. Color", "Ext.Color", "Color", "Seats", "Doors",
+        "Dimension", "M3", "Location", "Sub Ref No.", "Sub Ref No",
+        "VehicleClass", "Body Type", "Weight",
     ]
     pairs = parse_lines_pairs(specs_lines, labels)
     low = {k.lower().rstrip(".").strip(): v for k, v in pairs.items()}
 
-    stock_id = low.get("ref no") or None
-    if not stock_id:
-        hm = re.search(r"(?:Stock\s*No\.?|Ref\s*No\.?)\s*([A-Z0-9-]+)", header, re.I)
-        if hm:
-            stock_id = hm.group(1)
-    row["source_stock_id"] = stock_id or NOT_AVAILABLE
+    # Stock ID with validation
+    stock_id_raw = low.get("ref no") or None
+    if not _is_valid_stock_id(stock_id_raw):
+        stock_id_raw = None
+    if not stock_id_raw:
+        hm = re.search(r"(?:Stock\s*No\.?|Ref\s*No\.?)\s*([A-Z0-9\-]{4,})", header, re.I)
+        if hm and _is_valid_stock_id(hm.group(1)):
+            stock_id_raw = hm.group(1)
+    row["source_stock_id"] = stock_id_raw or NOT_AVAILABLE
 
     if low.get("mileage"):
-        specs["mileage_km"] = normalize_mileage(low["mileage"])
+        mv = normalize_mileage(low["mileage"])
+        if mv:
+            specs["mileage_km"] = mv
     if low.get("year"):
-        specs["year"] = extract_year(low["year"])
+        yr = extract_year(low["year"])
+        if yr:
+            specs["year"] = yr
     if not specs.get("year") and low.get("registration year"):
-        specs["year"] = extract_year(low["registration year"])
+        yr = extract_year(low["registration year"])
+        if yr:
+            specs["year"] = yr
     if low.get("engine"):
         specs["engine_size_cc"] = normalize_cc(low["engine"])
     if low.get("fuel"):
-        specs["fuel"] = _map_fuel(low["fuel"])
+        f = _map_fuel(low["fuel"])
+        if f != NOT_AVAILABLE:
+            specs["fuel"] = f
     if low.get("drive"):
-        specs["drivetrain"] = _map_drive(low["drive"])
+        d = _map_drive(low["drive"])
+        if d != NOT_AVAILABLE:
+            specs["drivetrain"] = d
     if low.get("steering"):
-        specs["steering"] = _map_steering(low["steering"])
+        s = _map_steering(low["steering"])
+        if s != NOT_AVAILABLE:
+            specs["steering"] = s
     if low.get("ext. color") or low.get("ext.color") or low.get("color"):
-        specs["colour"] = _clean_colour(low.get("ext. color") or low.get("ext.color") or low.get("color"))
+        c = _clean_colour(low.get("ext. color") or low.get("ext.color") or low.get("color"))
+        if c != NOT_AVAILABLE:
+            specs["colour"] = c
     if low.get("seats"):
         specs["seats"] = clean_number(low["seats"])
     if low.get("doors"):
@@ -782,18 +876,22 @@ def parse_beforward(soup, url):
         mc = clean_text(low["model code"])
         if mc not in ("-", ""):
             specs["model_code"] = mc
-    ch = low.get("chassis #") or low.get("chassis")
+    ch = low.get("chassis #") or low.get("chassis no") or low.get("chassis")
     if ch:
-        ch_clean = clean_text(ch)
-        if ch_clean not in ("-", "", "#", ":"):
+        ch_clean = clean_text(ch).strip(" :#")
+        if ch_clean and ch_clean.lower() not in ("no", "no.", "#", "-", ":", "n/a"):
             specs["chassis_number"] = ch_clean
     if low.get("transmission"):
-        specs["transmission"] = _map_trans(low["transmission"])
+        t = _map_trans(low["transmission"])
+        if t != NOT_AVAILABLE:
+            specs["transmission"] = t
     if low.get("vehicleclass") or low.get("body type"):
         vc = clean_text(low.get("vehicleclass") or low.get("body type"))
-        if re.search(r"\b(SUV|Minivan|Hatchback|Sedan|Van|Coupe|Truck|Pickup|Wagon|Bus|Machinery|Excavator|Loader|Tractor)\b", vc, re.I):
-            specs["body_type"] = vc if vc.isupper() else vc.title()
+        m_bt = re.search(r"\b(SUV|Minivan|Hatchback|Sedan|Van|Coupe|Truck|Pickup|Wagon|Bus|Machinery|Excavator|Loader|Tractor)\b", vc, re.I)
+        if m_bt:
+            specs["body_type"] = m_bt.group(1).title()
 
+    # Header summary fallback — specific pattern to avoid nav text
     if "seats" not in specs:
         ms = re.search(r"\b(\d+)\s*SEATS?\b", header, re.I)
         if ms:
@@ -803,9 +901,13 @@ def parse_beforward(soup, url):
         if md:
             specs["doors"] = md.group(1)
     if "body_type" not in specs:
-        mb = re.search(r"\b(SUV|Minivan|Hatchback|Sedan|Van|Coupe|Truck|Pickup|Wagon|Bus)\b", header, re.I)
-        if mb:
-            specs["body_type"] = mb.group(1).title()
+        # Prefer summary line pattern: e.g. "1500 SUV AT 4WD"
+        m_sum = re.search(
+            r"\b\d{3,4}\s+(SUV|Minivan|Hatchback|Sedan|Van|Coupe|Truck|Pickup|Wagon|Bus)\b",
+            header, re.I,
+        )
+        if m_sum:
+            specs["body_type"] = m_sum.group(1).title()
 
     loc = low.get("location", "")
     if loc:
@@ -874,17 +976,19 @@ def parse_beforward(soup, url):
 
     image_urls = []
     seen_img = set()
-    for m in re.finditer(r"https?://image-cdn\.beforward\.jp/(?:large|small)/[^\"'\s<>]+", str(soup)):
-        u = m.group(0).replace("&amp;", "&")
-        u_large = re.sub(r"/small/", "/large/", u, flags=re.I)
-        if stock_id and stock_id.lower() not in u_large.lower():
-            continue
-        if not re.search(r"\.(jpg|jpeg|png)", u_large, re.I):
-            continue
-        key = u_large.split("?")[0].rsplit("/", 1)[-1]
-        if key not in seen_img:
-            seen_img.add(key)
-            image_urls.append(u_large.split("?")[0])
+    stock_id_for_img = stock_id_raw
+    if stock_id_for_img:
+        for m in re.finditer(r"https?://image-cdn\.beforward\.jp/(?:large|small)/[^\"'\s<>]+", str(soup)):
+            u = m.group(0).replace("&amp;", "&")
+            u_large = re.sub(r"/small/", "/large/", u, flags=re.I)
+            if stock_id_for_img.lower() not in u_large.lower():
+                continue
+            if not re.search(r"\.(jpg|jpeg|png)", u_large, re.I):
+                continue
+            key = u_large.split("?")[0].rsplit("/", 1)[-1]
+            if key not in seen_img:
+                seen_img.add(key)
+                image_urls.append(u_large.split("?")[0])
     row["image_urls"] = image_urls[:30]
     row["specs"] = specs
     return row
@@ -900,12 +1004,27 @@ def parse_japan_partner(soup, url):
 
     header = text_all.split("GENERAL CHARACTERISTICS")[0] if "GENERAL CHARACTERISTICS" in text_all else text_all[:4000]
 
+    # SOLD detection — if page shows SOLD status, skip this product
+    h1 = soup.find("h1")
+    h1_text = clean_text(h1.get_text(" ", strip=True)) if h1 else ""
+
+    sold_detected = False
+    if re.search(r"\bSOLD\b", header[:2500]):
+        sold_detected = True
+    if h1_text and re.search(r"\bSOLD\b", h1_text):
+        sold_detected = True
+    for el in soup.find_all(["span", "div", "p", "strong", "h2", "h3"], string=re.compile(r"^\s*SOLD\s*$", re.I)):
+        sold_detected = True
+        break
+
+    if sold_detected:
+        return {"skip": True, "skip_reason": "SOLD"}
+
     m = re.search(r"STOCK\s*NO\.?\s*(\d+)", header, re.I)
     if m:
         row["source_stock_id"] = m.group(1)
 
-    h1 = soup.find("h1")
-    title = clean_text(h1.get_text(" ", strip=True)) if h1 else ""
+    title = h1_text
     if not title:
         tm = re.search(r"STOCK\s*NO\.?\s*\d+\s*\n\s*([^\n]+)", header, re.I)
         title = clean_text(tm.group(1)) if tm else NOT_AVAILABLE
@@ -920,7 +1039,11 @@ def parse_japan_partner(soup, url):
 
     pm = re.search(r"\bPrice\s*[:\-]?\s*\$\s*([\d,]+(?:\.\d+)?)", header, re.I)
     if pm:
-        row["fob_price"] = clean_number(pm.group(1))
+        val = clean_number(pm.group(1))
+        if _is_reasonable_price(val):
+            row["fob_price"] = val
+        else:
+            row["fob_price"] = NOT_AVAILABLE
     else:
         row["fob_price"] = NOT_AVAILABLE
     row["currency"] = "USD" if row["fob_price"] != NOT_AVAILABLE else NOT_AVAILABLE
@@ -1142,10 +1265,11 @@ def parse_one2car(soup, url):
             if data.get("model") and not row.get("model"):
                 row["model"] = _pretty_model(data.get("model"))
             if data.get("price") and row.get("fob_price") in (None, NOT_AVAILABLE):
-                row["fob_price"] = clean_number(data.get("price"))
-                row["currency"] = "THB"
+                val = clean_number(data.get("price"))
+                if _is_reasonable_price(val):
+                    row["fob_price"] = val
+                    row["currency"] = "THB"
 
-    # Description: Seller Notes only, clean HTML (no <html><body> wrapper)
     desc_html = ""
     desc_node = soup.select_one('span[itemprop="description"]') or soup.select_one("#c-tab__pane-desc")
     if desc_node:
@@ -1273,8 +1397,10 @@ def parse_one2car(soup, url):
     if row.get("fob_price") in (None, NOT_AVAILABLE):
         mp = re.search(r"ราคา\s*([\d,]+)\s*บาท", desc_plain, re.I)
         if mp:
-            row["fob_price"] = clean_number(mp.group(1))
-            row["currency"] = "THB"
+            val = clean_number(mp.group(1))
+            if _is_reasonable_price(val):
+                row["fob_price"] = val
+                row["currency"] = "THB"
     if row.get("fob_price") in (None, NOT_AVAILABLE):
         product = find_vehicle_jsonld(soup)
         jf = jsonld_fields(product)
@@ -1287,8 +1413,10 @@ def parse_one2car(soup, url):
         if mp2:
             val = next((g for g in mp2.groups() if g), None)
             if val:
-                row["fob_price"] = clean_number(val)
-                row["currency"] = "THB"
+                v = clean_number(val)
+                if _is_reasonable_price(v):
+                    row["fob_price"] = v
+                    row["currency"] = "THB"
 
     if "mileage_km" not in specs:
         header_text = text_all.split("Seller Notes")[0] if "Seller Notes" in text_all else text_all[:2000]
@@ -1573,22 +1701,30 @@ def parse_generic(soup, url):
         elif k == "transmission" and "transmission" not in specs:
             specs["transmission"] = _map_trans(v)
         elif k == "fuel" and "fuel" not in specs:
-            specs["fuel"] = _map_fuel(v)
+            f = _map_fuel(v)
+            if f != NOT_AVAILABLE:
+                specs["fuel"] = f
         elif k in ("drive", "drivetrain") and "drivetrain" not in specs:
-            specs["drivetrain"] = _map_drive(v)
+            d = _map_drive(v)
+            if d != NOT_AVAILABLE:
+                specs["drivetrain"] = d
         elif k in ("steering", "steering type") and "steering" not in specs:
-            specs["steering"] = _map_steering(v)
+            s = _map_steering(v)
+            if s != NOT_AVAILABLE:
+                specs["steering"] = s
         elif k in ("body type", "body") and "body_type" not in specs:
             specs["body_type"] = clean_text(v)
         elif k in ("color", "colour") and "colour" not in specs:
-            specs["colour"] = _clean_colour(v)
+            c = _clean_colour(v)
+            if c != NOT_AVAILABLE:
+                specs["colour"] = c
         elif k == "seats" and "seats" not in specs:
             specs["seats"] = clean_number(v)
         elif k == "doors" and "doors" not in specs:
             specs["doors"] = clean_number(v)
         elif k == "chassis" and "chassis_number" not in specs:
             ch = clean_text(v)
-            if "*" not in ch and ch not in (":", "-", ""):
+            if "*" not in ch and ch not in (":", "-", "", "no", "no."):
                 specs["chassis_number"] = ch
         elif k in ("dimension", "dimensions") and "dimension" not in specs:
             specs["dimension"] = clean_text(v)
@@ -1747,6 +1883,10 @@ def build_vehicle_row(url, html, config):
     else:
         parsed = parse_generic(soup, url)
 
+    # Skip handling (SOLD, unavailable, etc.)
+    if parsed.get("skip"):
+        return None, []
+
     specs = parsed.get("specs") or {}
     image_urls = parsed.get("image_urls") or []
 
@@ -1777,7 +1917,19 @@ def build_vehicle_row(url, html, config):
     else:
         category = classify_listing_category(combined_for_cat, specs.get("body_type"))
 
+    # URL structure signal — highest priority for new/used
+    path_lower = urlparse(url).path.lower()
+    url_new_used = NOT_AVAILABLE
+    if "/used-cars/" in path_lower or "/used-cars" in path_lower:
+        url_new_used = "used"
+    elif "/new-cars/" in path_lower or "/brand-new/" in path_lower:
+        url_new_used = "new"
+    elif re.search(r"/used-[a-z]", path_lower):
+        url_new_used = "used"
+
     new_or_used = parsed.get("new_or_used")
+    if not new_or_used or new_or_used == NOT_AVAILABLE:
+        new_or_used = url_new_used
     if not new_or_used or new_or_used == NOT_AVAILABLE:
         combined_nu = " ".join([
             title,
@@ -1786,6 +1938,20 @@ def build_vehicle_row(url, html, config):
             desc_plain,
         ])
         new_or_used = explicit_new_used(combined_nu)
+
+    # Page-level signal: "Used car" / "New car" on page (excluding boilerplate)
+    if not new_or_used or new_or_used == NOT_AVAILABLE:
+        page_low = (visible_text(soup) or "").lower()
+        # Remove boilerplate phrases that appear on all pages
+        page_low_clean = re.sub(
+            r"trusted\s+global\s+used\s+cars?\s+dealer|used\s+cars?\s+for\s+sale|used\s+cars?\s+exporter|global\s+used\s+cars?",
+            " ",
+            page_low,
+        )
+        if re.search(r"\bused\s+car\b", page_low_clean) or re.search(r"condition\s*[:\-]?\s*used\b", page_low_clean):
+            new_or_used = "used"
+        elif re.search(r"\bbrand\s+new\b", page_low_clean) and not re.search(r"brand\s+new\s+trim", page_low_clean):
+            new_or_used = "new"
 
     if make != NOT_AVAILABLE:
         make = _pretty_brand(make)
