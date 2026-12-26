@@ -62,6 +62,7 @@ def _looks_blocked(html, status=None):
         return True
     if any(term in low for term in BLOCK_TERMS):
         return True
+
     try:
         soup = BeautifulSoup(html, "lxml")
         title = (soup.title.get_text(" ", strip=True) if soup.title else "").lower()
@@ -80,8 +81,16 @@ def _looks_blocked(html, status=None):
             )
         ):
             return True
+
+        # JS shell / nearly-empty page detect karo
+        for tag in soup(["script", "style", "noscript", "svg"]):
+            tag.decompose()
+        visible = soup.get_text(" ", strip=True)
+        if len(visible) < 80:
+            return True
     except Exception:
         pass
+
     return False
 
 
@@ -117,8 +126,6 @@ def _fetch_curl(url, timeout):
 
 
 def _dismiss_popups(page):
-    """Cookie banners, chat popups, modals hatao"""
-    # 1) Common accept/close buttons click karo
     button_texts = [
         "Accept", "Accept All", "Accept Cookies", "I Agree", "Agree",
         "Got it", "OK", "Allow All", "Allow", "Close", "No thanks",
@@ -135,7 +142,6 @@ def _dismiss_popups(page):
         except Exception:
             pass
 
-    # 2) JS se cookie/consent/chat/modal overlays remove karo
     try:
         page.evaluate(
             """
@@ -176,8 +182,11 @@ def _dismiss_popups(page):
 def _fetch_playwright(url, config):
     from playwright.sync_api import sync_playwright
 
+    netloc = urlparse(url).netloc.lower()
     timeout_ms = int(config.get("playwright_timeout_ms", 60000))
     wait_after = int(config.get("playwright_wait_ms", 3000))
+    if "guazi.com" in netloc:
+        wait_after = max(wait_after, 6000)
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -216,9 +225,15 @@ def _fetch_playwright(url, config):
             except Exception:
                 pass
 
-            # Cookie/popups hatao
             _dismiss_popups(page)
             page.wait_for_timeout(800)
+
+            if "guazi.com" in netloc:
+                try:
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
+                    page.wait_for_timeout(1200)
+                except Exception:
+                    pass
 
             for _ in range(4):
                 try:
@@ -288,17 +303,30 @@ def _fetch_translate_proxy(url, timeout):
 def fetch_html(url, config):
     timeout = int(config.get("timeout", 30))
     errors = []
+    netloc = urlparse(url).netloc.lower()
 
     def _skip():
         raise FetchError("disabled")
 
-    steps = [
-        lambda: _fetch_direct(url, timeout),
-        lambda: _fetch_curl(url, timeout) if config.get("use_curl_cffi", True) else _skip(),
-        lambda: _fetch_playwright(url, config) if config.get("use_playwright", True) else _skip(),
-        lambda: _fetch_jina(url, timeout),
-        lambda: _fetch_translate_proxy(url, timeout),
-    ]
+    use_pw = config.get("use_playwright", True)
+    use_curl = config.get("use_curl_cffi", True)
+
+    steps = []
+    if "guazi.com" in netloc and use_pw:
+        steps.append(lambda: _fetch_playwright(url, config))
+        steps.append(lambda: _fetch_direct(url, timeout))
+        if use_curl:
+            steps.append(lambda: _fetch_curl(url, timeout))
+        steps.append(lambda: _fetch_jina(url, timeout))
+        steps.append(lambda: _fetch_translate_proxy(url, timeout))
+    else:
+        steps.append(lambda: _fetch_direct(url, timeout))
+        if use_curl:
+            steps.append(lambda: _fetch_curl(url, timeout))
+        if use_pw:
+            steps.append(lambda: _fetch_playwright(url, config))
+        steps.append(lambda: _fetch_jina(url, timeout))
+        steps.append(lambda: _fetch_translate_proxy(url, timeout))
 
     for step in steps:
         try:
