@@ -1,5 +1,6 @@
 import random
 import time
+from urllib.parse import urlparse, urlunparse, quote
 
 import requests
 from bs4 import BeautifulSoup
@@ -11,91 +12,277 @@ class FetchError(Exception):
     pass
 
 
-def _headers():
-    return {
+BLOCK_TERMS = (
+    "just a moment...",
+    "checking your browser before accessing",
+    "cf-browser-verification",
+    "cf-chl",
+    "__cf_chl",
+    "attention required! | cloudflare",
+    "sorry, you have been blocked",
+    "access denied |",
+    "403 forbidden",
+    "404 not found",
+    "request blocked",
+    "bot protection",
+    "ddos protection by",
+    "incapsula incident id",
+    "akamai bot manager",
+    "enable javascript and cookies to continue",
+)
+
+
+def _headers(referer=None):
+    headers = {
         "User-Agent": random.choice(USER_AGENTS),
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
         "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+        "Upgrade-Insecure-Requests": "1",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-User": "?1",
     }
+    if referer:
+        headers["Referer"] = referer
+        headers["Sec-Fetch-Site"] = "same-origin"
+    return headers
 
 
-def _looks_blocked(text):
-    low = (text or "").lower()
-    return any(
-        x in low
-        for x in (
-            "just a moment",
-            "cf-chl",
-            "attention required",
-            "access denied",
-            "captcha",
-        )
+def _looks_blocked(html, status=None):
+    if status is not None and status >= 400:
+        return True
+
+    low = (html or "").lower()
+    if not low.strip():
+        return True
+
+    if any(term in low for term in BLOCK_TERMS):
+        return True
+
+    try:
+        soup = BeautifulSoup(html, "lxml")
+        title = (soup.title.get_text(" ", strip=True) if soup.title else "").lower()
+        if any(
+            x in title
+            for x in (
+                "403 forbidden",
+                "404 not found",
+                "access denied",
+                "just a moment",
+                "attention required",
+                "blocked",
+                "captcha",
+            )
+        ):
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
+def _google_translate_url(url):
+    parsed = urlparse(url)
+    if not parsed.netloc:
+        return None
+    translate_host = parsed.netloc.replace(".", "-") + ".translate.goog"
+    query = parsed.query
+    sep = "&" if query else ""
+    new_query = f"{query}{sep}_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en"
+    return urlunparse(
+        (parsed.scheme or "https", translate_host, parsed.path, "", new_query, "")
     )
+
+
+def _fetch_direct(url, timeout):
+    response = requests.get(url, headers=_headers(), timeout=timeout)
+    if response.status_code == 200 and not _looks_blocked(response.text, response.status_code):
+        return response.text, response.url, "requests"
+    raise FetchError(f"requests blocked/failed HTTP {response.status_code}")
+
+
+def _fetch_curl(url, timeout):
+    from curl_cffi import requests as curl_requests
+
+    response = curl_requests.get(
+        url,
+        headers=_headers(),
+        impersonate="chrome",
+        timeout=timeout,
+    )
+    if response.status_code == 200 and not _looks_blocked(response.text, response.status_code):
+        return response.text, str(response.url), "curl_cffi"
+    raise FetchError(f"curl_cffi blocked/failed HTTP {response.status_code}")
+
+
+def _fetch_playwright(url, config):
+    from playwright.sync_api import sync_playwright
+
+    timeout_ms = int(config.get("playwright_timeout_ms", 60000))
+    wait_after = int(config.get("playwright_wait_ms", 3000))
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=[
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-blink-features=AutomationControlled",
+                "--disable-infobars",
+                "--window-size=1366,768",
+            ],
+        )
+        context = browser.new_context(
+            user_agent=random.choice(USER_AGENTS),
+            viewport={"width": 1366, "height": 768},
+            locale="en-US",
+            timezone_id="Asia/Bangkok",
+            extra_http_headers={"Accept-Language": "en-US,en;q=0.9"},
+        )
+        context.add_init_script(
+            """
+            Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+            window.chrome = { runtime: {} };
+            Object.defineProperty(navigator, 'languages', {get: () => ['en-US', 'en']});
+            Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
+            """
+        )
+        page = context.new_page()
+
+        try:
+            response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            status = response.status if response else 200
+            page.wait_for_timeout(wait_after)
+
+            try:
+                page.wait_for_load_state("networkidle", timeout=8000)
+            except Exception:
+                pass
+
+            for _ in range(5):
+                try:
+                    html = page.content()
+                except Exception:
+                    page.wait_for_timeout(1500)
+                    continue
+
+                if not _looks_blocked(html, status):
+                    final_url = page.url
+                    browser.close()
+                    return html, final_url, "playwright"
+
+                # Cloudflare/challenge ka wait
+                page.wait_for_timeout(2500)
+                try:
+                    response2 = page.reload(wait_until="domcontentloaded", timeout=30000)
+                    if response2:
+                        status = response2.status
+                except Exception:
+                    pass
+
+            browser.close()
+            raise FetchError("playwright blocked")
+
+        except FetchError:
+            try:
+                browser.close()
+            except Exception:
+                pass
+            raise
+
+        except Exception as exc:
+            try:
+                browser.close()
+            except Exception:
+                pass
+            raise FetchError(f"playwright error: {exc}")
+
+
+def _fetch_jina(url, timeout):
+    jina_url = f"https://r.jina.ai/{url}"
+    headers = {
+        "Accept": "text/html,text/plain,*/*",
+        "X-Return-Format": "html",
+    }
+    response = requests.get(jina_url, headers=headers, timeout=max(timeout, 60))
+    text = response.text or ""
+    if response.status_code == 200 and text and not _looks_blocked(text):
+        return text, url, "jina"
+    raise FetchError(f"jina blocked/failed HTTP {response.status_code}")
+
+
+def _fetch_translate_proxy(url, timeout):
+    t_url = _google_translate_url(url)
+    if not t_url:
+        raise FetchError("translate proxy url failed")
+
+    response = requests.get(t_url, headers=_headers(), timeout=timeout)
+    if response.status_code == 200 and not _looks_blocked(response.text, response.status_code):
+        return response.text, url, "translate_proxy"
+    raise FetchError(f"translate proxy blocked/failed HTTP {response.status_code}")
 
 
 def fetch_html(url, config):
     timeout = int(config.get("timeout", 30))
-    last_error = None
+    errors = []
 
-    # 1) requests
+    # 1) Direct requests
     try:
-        response = requests.get(url, headers=_headers(), timeout=timeout)
-        if response.status_code == 200 and not _looks_blocked(response.text):
-            return response.text, response.url, "requests"
-        last_error = f"requests HTTP {response.status_code}"
+        return _fetch_direct(url, timeout)
     except Exception as exc:
-        last_error = f"requests error: {exc}"
+        errors.append(str(exc))
 
-    # 2) curl_cffi (TLS fingerprint)
+    # 2) curl_cffi
     if config.get("use_curl_cffi", True):
         try:
-            from curl_cffi import requests as curl_requests
-            response = curl_requests.get(
-                url,
-                headers=_headers(),
-                impersonate="chrome",
-                timeout=timeout,
-            )
-            if response.status_code == 200 and not _looks_blocked(response.text):
-                return response.text, str(response.url), "curl_cffi"
-            last_error = f"curl_cffi HTTP {response.status_code}"
+            return _fetch_curl(url, timeout)
         except Exception as exc:
-            last_error = f"curl_cffi error: {exc}"
+            errors.append(str(exc))
 
-    # 3) Playwright
+    # 3) Stealth Playwright
     if config.get("use_playwright", True):
         try:
-            from playwright.sync_api import sync_playwright
-
-            with sync_playwright() as p:
-                browser = p.chromium.launch(
-                    headless=True,
-                    args=["--no-sandbox", "--disable-dev-shm-usage"],
-                )
-                context = browser.new_context(
-                    user_agent=random.choice(USER_AGENTS),
-                    locale="en-US",
-                )
-                page = context.new_page()
-                page.goto(url, wait_until="domcontentloaded", timeout=60000)
-                page.wait_for_timeout(2500)
-                html = page.content()
-                final_url = page.url
-                browser.close()
-            if not _looks_blocked(html):
-                return html, final_url, "playwright"
-            last_error = "playwright blocked"
+            return _fetch_playwright(url, config)
         except Exception as exc:
-            last_error = f"playwright error: {exc}"
+            errors.append(str(exc))
 
-    raise FetchError(last_error or "fetch failed")
+    # 4) Jina Reader free fallback
+    try:
+        return _fetch_jina(url, timeout)
+    except Exception as exc:
+        errors.append(str(exc))
+
+    # 5) Google Translate proxy fallback
+    try:
+        return _fetch_translate_proxy(url, timeout)
+    except Exception as exc:
+        errors.append(str(exc))
+
+    raise FetchError(" | ".join(errors[-3:]))
+
+
+def _fetch_image_proxy(url, timeout):
+    for base in ("https://images.weserv.nl/?url=", "https://wsrv.nl/?url="):
+        try:
+            proxy_url = base + quote(url, safe="")
+            response = requests.get(
+                proxy_url,
+                headers={"User-Agent": random.choice(USER_AGENTS)},
+                timeout=max(timeout, 30),
+            )
+            if response.status_code == 200 and response.content:
+                return response.content
+        except Exception:
+            continue
+    raise FetchError(f"image proxy failed: {url}")
 
 
 def fetch_bytes(url, config):
     timeout = int(config.get("timeout", 30))
-    headers = _headers()
-    headers["Referer"] = config.get("referer", url)
+    headers = _headers(referer=config.get("referer", url))
 
     try:
         response = requests.get(url, headers=headers, timeout=timeout)
@@ -106,6 +293,7 @@ def fetch_bytes(url, config):
 
     try:
         from curl_cffi import requests as curl_requests
+
         response = curl_requests.get(
             url,
             headers=headers,
@@ -117,7 +305,7 @@ def fetch_bytes(url, config):
     except Exception:
         pass
 
-    raise FetchError(f"image fetch failed: {url}")
+    return _fetch_image_proxy(url, timeout)
 
 
 def polite_sleep(config):
