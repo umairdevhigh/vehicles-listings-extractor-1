@@ -71,9 +71,15 @@ def finalize_row(row, image_urls, config, output_dir):
 def process_single_vehicle(url, config, output_dir):
     html, final_url, method = fetch_html(url, config)
     logging.info("Fetched vehicle %s via %s", final_url, method)
+
     row, image_urls = build_vehicle_row(final_url, html, config)
+    if row is None:
+        logging.info("SKIPPED (sold/unavailable): %s", final_url)
+        return None
+
     if is_bad_title(row.get("title")):
         raise FetchError(f"blocked/invalid page parsed: {row.get('title')}")
+
     return finalize_row(row, image_urls, config, output_dir)
 
 
@@ -86,6 +92,9 @@ def process_input_url(url, config, output_dir):
     if looks_like_vehicle_url(final_url) or not links:
         logging.info("Treating as vehicle: %s", final_url)
         row, image_urls = build_vehicle_row(final_url, html, config)
+        if row is None:
+            logging.info("SKIPPED (sold/unavailable): %s", final_url)
+            return []
         if is_bad_title(row.get("title")):
             raise FetchError(f"blocked/invalid page parsed: {row.get('title')}")
         return [finalize_row(row, image_urls, config, output_dir)]
@@ -97,7 +106,8 @@ def process_input_url(url, config, output_dir):
         try:
             polite_sleep(config)
             row = process_single_vehicle(link, config, output_dir)
-            rows.append(row)
+            if row is not None:
+                rows.append(row)
         except FetchError as exc:
             logging.warning("Fetch failed %s | %s", link, exc)
         except Exception as exc:
