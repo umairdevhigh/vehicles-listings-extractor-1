@@ -34,6 +34,26 @@ BLOCK_TERMS = (
     "enable javascript to run",
 )
 
+CF_CHALLENGE_TERMS = (
+    "just a moment",
+    "checking your browser",
+    "cf-browser-verification",
+    "cf-chl",
+    "__cf_chl",
+    "please wait",
+    "verifying you are human",
+    "cloudflare",
+)
+
+CURL_IMPERSONATIONS = (
+    "chrome124",
+    "chrome120",
+    "chrome110",
+    "chrome104",
+    "safari17_0",
+    "edge101",
+)
+
 
 def _headers(referer=None):
     headers = {
@@ -82,7 +102,6 @@ def _looks_blocked(html, status=None):
         ):
             return True
 
-        # JS shell / nearly-empty page detect karo
         for tag in soup(["script", "style", "noscript", "svg"]):
             tag.decompose()
         visible = soup.get_text(" ", strip=True)
@@ -92,6 +111,13 @@ def _looks_blocked(html, status=None):
         pass
 
     return False
+
+
+def _looks_like_cf_challenge(html, status=None):
+    if status in (403, 429, 503):
+        return True
+    low = (html or "").lower()
+    return any(term in low for term in CF_CHALLENGE_TERMS)
 
 
 def _google_translate_url(url):
@@ -117,12 +143,19 @@ def _fetch_direct(url, timeout):
 def _fetch_curl(url, timeout):
     from curl_cffi import requests as curl_requests
 
-    response = curl_requests.get(
-        url, headers=_headers(), impersonate="chrome", timeout=timeout
-    )
-    if response.status_code == 200 and not _looks_blocked(response.text, response.status_code):
-        return response.text, str(response.url), "curl_cffi"
-    raise FetchError(f"curl_cffi blocked/failed HTTP {response.status_code}")
+    errors = []
+    for imp in CURL_IMPERSONATIONS:
+        try:
+            response = curl_requests.get(
+                url, headers=_headers(), impersonate=imp, timeout=timeout
+            )
+            if response.status_code == 200 and not _looks_blocked(response.text, response.status_code):
+                return response.text, str(response.url), f"curl_cffi({imp})"
+            errors.append(f"{imp}: HTTP {response.status_code}")
+        except Exception as exc:
+            errors.append(f"{imp}: {str(exc)[:60]}")
+
+    raise FetchError(f"curl_cffi failed | {' ; '.join(errors[:3])}")
 
 
 def _dismiss_popups(page):
@@ -179,7 +212,48 @@ def _dismiss_popups(page):
         pass
 
 
-def _fetch_playwright(url, config):
+def _human_like_behavior(page):
+    try:
+        for _ in range(random.randint(1, 3)):
+            x = random.randint(100, 900)
+            y = random.randint(100, 600)
+            page.mouse.move(x, y, steps=random.randint(3, 8))
+            page.wait_for_timeout(random.randint(200, 600))
+    except Exception:
+        pass
+
+    try:
+        scroll = random.randint(200, 600)
+        page.evaluate(f"window.scrollBy(0, {scroll})")
+        page.wait_for_timeout(random.randint(300, 800))
+    except Exception:
+        pass
+
+    try:
+        page.evaluate("window.scrollTo(0, 0)")
+    except Exception:
+        pass
+
+
+def _wait_for_cf_challenge(page, max_wait_sec=18):
+    """Cloudflare 'Just a moment...' challenge ko wait karke resolve hone do"""
+    deadline = time.time() + max_wait_sec
+    while time.time() < deadline:
+        try:
+            html = page.content()
+            status = None
+            if not _looks_like_cf_challenge(html, status):
+                return True
+        except Exception:
+            pass
+        try:
+            page.wait_for_timeout(1500)
+        except Exception:
+            time.sleep(1.5)
+    return False
+
+
+def _fetch_playwright_once(url, config):
     from playwright.sync_api import sync_playwright
 
     netloc = urlparse(url).netloc.lower()
@@ -196,6 +270,7 @@ def _fetch_playwright(url, config):
                 "--disable-dev-shm-usage",
                 "--disable-blink-features=AutomationControlled",
                 "--disable-infobars",
+                "--disable-features=IsolateOrigins,site-per-process",
                 "--window-size=1366,768",
             ],
         )
@@ -205,19 +280,36 @@ def _fetch_playwright(url, config):
             locale="en-US",
             timezone_id="Asia/Bangkok",
             extra_http_headers={"Accept-Language": "en-US,en;q=0.9"},
+            permissions=["geolocation"],
+            device_scale_factor=1,
         )
         context.add_init_script(
             """
             Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-            window.chrome = { runtime: {} };
+            window.chrome = { runtime: {}, loadTimes: function() {}, csi: function() {}, app: {} };
             Object.defineProperty(navigator, 'languages', {get: () => ['en-US', 'en']});
             Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
+            Object.defineProperty(navigator, 'permissions', {
+                get: () => ({
+                    query: (params) => Promise.resolve({ state: 'granted' })
+                })
+            });
+            const originalQuery = window.navigator.permissions.query;
+            window.navigator.permissions.query = (parameters) => (
+                parameters.name === 'notifications' ?
+                    Promise.resolve({ state: Notification.permission }) :
+                    originalQuery(parameters)
+            );
             """
         )
         page = context.new_page()
         try:
             response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             status = response.status if response else 200
+
+            # Pehle CF challenge wait karo
+            _wait_for_cf_challenge(page, max_wait_sec=18)
+
             page.wait_for_timeout(wait_after)
 
             try:
@@ -225,6 +317,7 @@ def _fetch_playwright(url, config):
             except Exception:
                 pass
 
+            _human_like_behavior(page)
             _dismiss_popups(page)
             page.wait_for_timeout(800)
 
@@ -235,29 +328,15 @@ def _fetch_playwright(url, config):
                 except Exception:
                     pass
 
-            for _ in range(4):
-                try:
-                    html = page.content()
-                except Exception:
-                    page.wait_for_timeout(1500)
-                    continue
-
-                if not _looks_blocked(html, status):
-                    final_url = page.url
-                    browser.close()
-                    return html, final_url, "playwright"
-
-                page.wait_for_timeout(2000)
-                try:
-                    response2 = page.reload(wait_until="domcontentloaded", timeout=30000)
-                    if response2:
-                        status = response2.status
-                    _dismiss_popups(page)
-                except Exception:
-                    pass
-
+            html = page.content()
+            final_url = page.url
             browser.close()
-            raise FetchError("playwright blocked")
+
+            if _looks_blocked(html, status):
+                raise FetchError("playwright blocked")
+
+            return html, final_url, "playwright"
+
         except FetchError:
             try:
                 browser.close()
@@ -270,6 +349,23 @@ def _fetch_playwright(url, config):
             except Exception:
                 pass
             raise FetchError(f"playwright error: {exc}")
+
+
+def _fetch_playwright(url, config):
+    """Playwright with 2 retries on blocked/error"""
+    attempts = int(config.get("playwright_attempts", 2))
+    last_error = None
+
+    for attempt in range(attempts):
+        try:
+            return _fetch_playwright_once(url, config)
+        except Exception as exc:
+            last_error = str(exc)
+            if attempt < attempts - 1:
+                wait_s = random.uniform(8, 16)
+                time.sleep(wait_s)
+
+    raise FetchError(f"playwright blocked after {attempts} attempts | {last_error}")
 
 
 def _fetch_jina(url, timeout):
@@ -305,11 +401,11 @@ def fetch_html(url, config):
     errors = []
     netloc = urlparse(url).netloc.lower()
 
-    def _skip():
-        raise FetchError("disabled")
-
     use_pw = config.get("use_playwright", True)
     use_curl = config.get("use_curl_cffi", True)
+
+    def _skip():
+        raise FetchError("disabled")
 
     steps = []
     if "guazi.com" in netloc and use_pw:
