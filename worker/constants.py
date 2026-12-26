@@ -50,6 +50,7 @@ MACHINERY_KEYWORDS = [
     "excavator", "bulldozer", "grader", "tractor", "forklift", "crane",
     "loader", "backhoe", "harvester", "compressor", "generator",
     "jcb", "komatsu", "kubota", "iseki", "sakai", "bobcat",
+    "roller", "compactor", "paver", "asphalt", "tandem roller",
 ]
 
 BUS_KEYWORDS = [
@@ -57,8 +58,8 @@ BUS_KEYWORDS = [
 ]
 
 PICKUP_KEYWORDS = [
-    "pickup", "pick up", "hilux", "ranger", "d-max", "dmax",
-    "navara", "triton", "d-max", "pickup truck",
+    "pickup", "pick up", "pick-up", "hilux", "ranger", "d-max", "dmax",
+    "navara", "triton", "pickup truck",
 ]
 
 HEAVY_TRUCK_KEYWORDS = [
@@ -68,13 +69,29 @@ HEAVY_TRUCK_KEYWORDS = [
 ]
 
 BAD_IMAGE_WORDS = [
-    "logo", "icon-", "sprite", "placeholder", "payment",
+    "logo", "icon-", "icon_", "sprite", "placeholder", "payment",
     "visa", "mastercard", "paypal", "spinner", "avatar",
-    "flag", "banner", "slick-arrow", "owl-",
+    "flag", "banner", "slick-arrow", "owl-", "swiper",
+    "carousel-control", "thumb-arrow", "no-image", "noimage",
+    "default", "yandex", "google-analytics", "doubleclick",
+    "transparent", "1x1", "loading", "share", "button", "btn.",
+    "btn_", "promo", "coupon", "signup", "sign-up", "header",
+    "footer", "arrow-prev", "arrow-next", "prev.png", "next.png",
+    "purchase_flow", "earn-10points", "stocklist/new-download",
+    "share_button", "class-not-opera", "icon_promotion",
 ]
+
+UI_FEATURE_WORDS = {
+    "FAVORITES", "NOTIFY ME", "SAVE SEARCH", "EASY INQUIRY", "MARINE INSURANCE",
+    "BUY NOW", "PRICE QUOTE", "LOGIN", "REGISTER", "COMPARE", "SHARE", "PRINT",
+    "CONTACT", "INQUIRY", "VIEW MORE", "READ MORE", "SHOW MORE", "LESS",
+    "ADD TO FAVORITES", "ADD TO COMPARE", "SEND INQUIRY", "REQUEST PRICE",
+    "CALCULATE SHIPPING", "ESTIMATE SHIPPING", "INSURANCE", "WARRANTY",
+    "HOME", "ABOUT", "FAQ", "PRIVACY", "TERMS",
+}
 
 TRACKING_PARAMS = {
     "utm_source", "utm_medium", "utm_campaign", "utm_term",
     "utm_content", "fbclid", "gclid", "yclid", "auc",
-    "ref", "referrer", "source",
+    "ref", "referrer", "source", "business",
 }
