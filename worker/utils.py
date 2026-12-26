@@ -162,7 +162,8 @@ def normalize_drivetrain(value):
 
 
 def extract_year(value):
-    match = re.search(r"\b(19[5-9]\d|20[0-2]\d)\b", str(value or ""))
+    # "201411" jaisi compact date se bhi 2014 nikal sake
+    match = re.search(r"(19[5-9]\d|20[0-2]\d)", str(value or ""))
     return match.group(1) if match else None
 
 
@@ -183,6 +184,9 @@ def explicit_new_used(text):
     if not text:
         return NOT_AVAILABLE
     t = str(text)
+    t_strip = t.strip().lower()
+    if t_strip in ("used", "new"):
+        return t_strip
 
     # Dealer boilerplate remove (Used Cars Dealer etc.)
     t = re.sub(
