@@ -93,7 +93,6 @@ def _map_fuel(val):
 def _extract_price_from_text(text, default_currency=NOT_AVAILABLE):
     if not text:
         return NOT_AVAILABLE, default_currency
-    # Ask check
     if re.search(r"\bask\b", text, re.I) and not re.search(r"(US\$|JPY|\$|฿)\s*[\d,]+", text):
         return NOT_AVAILABLE, default_currency
 
@@ -216,17 +215,13 @@ def jsonld_fields(product):
 # ============================================================
 def parse_sbt_japan(soup, url):
     text_all = soup.get_text("\n")
-    lines = [clean_text(x) for x in text_all.splitlines() if clean_text(x)]
-
     row = {}
     specs = {}
 
-    # Stock ID
     m = re.search(r"Stock\s*Id\s*[:\-]?\s*([A-Z0-9]+)", text_all, re.I)
     if m:
         row["source_stock_id"] = m.group(1)
 
-    # Inventory location / Country
     m = re.search(r"Inventory\s*location\s*[:\-]?\s*([^\n]+)", text_all, re.I)
     if m:
         loc = clean_text(m.group(1))
@@ -242,16 +237,9 @@ def parse_sbt_japan(soup, url):
             else:
                 row["country"] = last.title()
 
-    # Title
     h1 = soup.find("h1")
-    if h1:
-        row["title"] = clean_text(h1.get_text(" ", strip=True))
+    row["title"] = clean_text(h1.get_text(" ", strip=True)) if h1 else NOT_AVAILABLE
 
-    # Sub-header: e.g. "DAA-ZYX10 2018 SUV" or "0000-EXCAVATOR 2021 Heavy Equipment"
-    if not row.get("title"):
-        row["title"] = NOT_AVAILABLE
-
-    # Model code, year, body type from subheader
     m = re.search(
         r"\b([A-Z0-9-]+)\s+(20\d{2})\s+([A-Za-z ]+)",
         text_all
@@ -263,7 +251,6 @@ def parse_sbt_japan(soup, url):
         if bt and len(bt) < 30:
             specs["body_type"] = bt
 
-    # Price
     price_block = re.search(
         r"Vehicle\s*Price\s*\n?\s*(Ask|JPY\s*[\d,]+)", text_all, re.I
     )
@@ -277,7 +264,6 @@ def parse_sbt_japan(soup, url):
     else:
         row["fob_price"], row["currency"] = _extract_price_from_text(text_all, "JPY")
 
-    # Icon summary: Mileage, Engine, Transmission, Drive, Steering, Fuel, Door, Seats
     def grab_icon(label, next_labels):
         pat = r"\b" + re.escape(label) + r"\b\s*\n?\s*(.+?)(?=\n|$)"
         mm = re.search(pat, text_all, re.I)
@@ -323,7 +309,6 @@ def parse_sbt_japan(soup, url):
     if sts:
         specs["seats"] = clean_number(sts)
 
-    # Vehicle Details
     vd_match = re.search(
         r"Vehicle Details\s*(.*?)Specifications",
         text_all,
@@ -353,7 +338,6 @@ def parse_sbt_japan(soup, url):
             elif kl == "seats":
                 specs["seats"] = clean_number(v)
 
-    # Specifications: Dimension, M3, Vehicle Weight, Gross Vehicle Weight, Max Loading Capacity
     sp_match = re.search(
         r"Specifications\s*(.*?)Car Options",
         text_all,
@@ -372,13 +356,7 @@ def parse_sbt_japan(soup, url):
                     f"{specs['dimension']} (M3: {m3_val})"
                     if specs.get("dimension") else f"M3: {m3_val}"
                 )
-        wm = re.search(r"Vehicle Weight\s*\n\s*([^\n]+)", sp_text)
-        if wm:
-            wv = clean_text(wm.group(1))
-            if wv != "-kg":
-                specs["weight"] = wv
 
-    # Car Options: ONLY active/dark options
     features = []
     seen = set()
 
@@ -391,21 +369,17 @@ def parse_sbt_japan(soup, url):
             return False
         if any(x in cls for x in ("active", "available", "selected", "checked", "on")):
             return True
-        # Check inside for checkmark/tick
         if el.find(class_=re.compile(r"(check|tick|yes|ok|fa-check)", re.I)):
             return True
-        # Text starts with checkmark
         t = el.get_text(" ", strip=True)
         if t.startswith(("✓", "✔", "●")):
             return True
         return False
 
-    # Try structured containers first
     options_block = soup.find(string=re.compile("Car Options", re.I))
     container = None
     if options_block:
         container = options_block.find_parent()
-        # go up until we find section containing many li/div options
         for _ in range(4):
             if container and len(container.find_all("li")) >= 5:
                 break
@@ -424,7 +398,6 @@ def parse_sbt_japan(soup, url):
                         seen.add(up)
                         features.append(up)
 
-    # If DOM class didn't reveal active (some builds use <a> or spans with active class)
     if not features:
         for el in soup.select(
             ".car-options li.active, .car-options li.available, "
@@ -440,12 +413,10 @@ def parse_sbt_japan(soup, url):
 
     row["features"] = join_pipe(features[:60])
 
-    # Remarks
     remarks_text = ""
     rm = re.search(r"Remarks\s*\n(.*?)(?:Reviews|SBT offers|$)", text_all, re.S | re.I)
     if rm:
         remarks_text = clean_text(rm.group(1))
-        # Filter out discount promo if only promo
         if remarks_text.lower() in ("sbt jpy 1.0k discount", "sbt jpy 2.0k discount"):
             remarks_text = ""
     if remarks_text:
@@ -453,13 +424,11 @@ def parse_sbt_japan(soup, url):
     else:
         row["description"] = NOT_AVAILABLE
 
-    # Meta
     og_title = soup.find("meta", property="og:title")
     row["meta_title"] = clean_text(og_title.get("content")) if og_title and og_title.get("content") else row["title"]
     meta_desc = soup.find("meta", attrs={"name": "description"})
     row["meta_description"] = clean_text(meta_desc.get("content")) if meta_desc and meta_desc.get("content") else NOT_AVAILABLE
 
-    # Images: img.sbtjapan.com/(dealercarphoto|img/carphoto)/<stock_id>/
     stock_id = row.get("source_stock_id")
     image_urls = []
     seen_img = set()
@@ -498,7 +467,6 @@ def parse_beforward(soup, url):
     row = {}
     specs = {}
 
-    # Stock / Ref No
     m = re.search(r"Stock\s*No\.\s*([A-Z0-9]+)", text_all, re.I)
     if m:
         row["source_stock_id"] = m.group(1)
@@ -507,7 +475,6 @@ def parse_beforward(soup, url):
         if m:
             row["source_stock_id"] = m.group(1)
 
-    # Title
     h1 = soup.find("h1")
     if h1:
         row["title"] = clean_text(h1.get_text(" ", strip=True))
@@ -515,7 +482,6 @@ def parse_beforward(soup, url):
         m = re.search(r"BE\s*FORWARD\s*Ref\s*No\.\s*[A-Z0-9]+\s*\n\s*([^\n]+)", text_all)
         row["title"] = clean_text(m.group(1)) if m else NOT_AVAILABLE
 
-    # Price: US$ 56,690 or Ask
     price_m = re.search(r"US\$\s*([\d,]+(?:\.\d+)?)", text_all)
     if price_m:
         row["fob_price"] = clean_number(price_m.group(1))
@@ -524,7 +490,6 @@ def parse_beforward(soup, url):
         row["fob_price"] = NOT_AVAILABLE
         row["currency"] = "USD"
 
-    # Specs table: pairs
     def find_pair(label):
         mm = re.search(r"\b" + re.escape(label) + r"\b\s*\n?\s*([^\n]+)", text_all, re.I)
         if mm:
@@ -597,19 +562,16 @@ def parse_beforward(soup, url):
     if dim_val:
         specs["dimension"] = clean_text(dim_val)
 
-    # Make / Model from URL or title
     segments = [s for s in urlparse(url).path.strip("/").split("/") if s]
     if len(segments) >= 2:
         row["make"] = segments[0].replace("-", " ").title()
         row["model"] = segments[1].replace("-", " ").title()
 
-    # Features: only orange/highlighted active features
     features = []
     seen = set()
     feat_heading = soup.find(string=re.compile(r"^\s*FEATURES\s*$", re.I))
     if feat_heading:
         parent = feat_heading.find_parent()
-        # find container with multiple boxes/items
         container = parent
         for _ in range(4):
             if container and len(container.find_all(["div", "span", "li"])) >= 10:
@@ -628,7 +590,6 @@ def parse_beforward(soup, url):
                     continue
                 cls = " ".join(el.get("class", [])).lower()
                 style = (el.get("style") or "").lower()
-                # Orange/highlighted or active class
                 is_active = False
                 if any(x in cls for x in ("active", "available", "orange", "checked", "on", "selected")):
                     is_active = True
@@ -644,25 +605,21 @@ def parse_beforward(soup, url):
 
     row["features"] = join_pipe(features[:60])
 
-    # Remarks -> description
     rm = re.search(r"Remarks\s*\n(.*?)(?:STEP\s*1|SHIPPING\s*DESTINATION|$)", text_all, re.S | re.I)
     remarks = ""
     if rm:
         remarks = clean_text(rm.group(1))
-        # remove promo "Get discount..." / "FREE QUALITY CHECK"
         remarks = re.sub(r"Get\s+discount.*", "", remarks, flags=re.I).strip()
     if remarks:
         row["description"] = f"<p>{remarks}</p>"
     else:
         row["description"] = NOT_AVAILABLE
 
-    # Meta
     og_title = soup.find("meta", property="og:title")
     row["meta_title"] = clean_text(og_title.get("content")) if og_title and og_title.get("content") else row["title"]
     meta_desc = soup.find("meta", attrs={"name": "description"})
     row["meta_description"] = clean_text(meta_desc.get("content")) if meta_desc and meta_desc.get("content") else NOT_AVAILABLE
 
-    # Images
     stock_id = row.get("source_stock_id")
     image_urls = []
     seen_img = set()
@@ -691,12 +648,10 @@ def parse_japan_partner(soup, url):
     row = {}
     specs = {}
 
-    # Stock No
     m = re.search(r"STOCK\s*NO\.?\s*(\d+)", text_all, re.I)
     if m:
         row["source_stock_id"] = m.group(1)
 
-    # Title: h1 or after STOCK NO
     h1 = soup.find("h1")
     if h1:
         row["title"] = clean_text(h1.get_text(" ", strip=True))
@@ -704,7 +659,6 @@ def parse_japan_partner(soup, url):
         m = re.search(r"STOCK\s*NO\.?\s*\d+\s*\n\s*([^\n]+)", text_all, re.I)
         row["title"] = clean_text(m.group(1)) if m else NOT_AVAILABLE
 
-    # Price: "Price $ 4,469" (FOB only, not Fob charge / total)
     pm = re.search(r"\bPrice\s*\n?\s*\$\s*([\d,]+(?:\.\d+)?)", text_all, re.I)
     if pm:
         row["fob_price"] = clean_number(pm.group(1))
@@ -713,7 +667,6 @@ def parse_japan_partner(soup, url):
         row["fob_price"] = NOT_AVAILABLE
         row["currency"] = "USD"
 
-    # General Characteristics
     def gp(label):
         mm = re.search(r"\b" + re.escape(label) + r"\b\s*\n?\s*([^\n]+)", text_all, re.I)
         if mm:
@@ -757,7 +710,6 @@ def parse_japan_partner(soup, url):
         else:
             specs["chassis_number"] = chassis
 
-    # Type (right column) overrides model_code if present
     t_type = gp("Type")
     if t_type:
         specs["model_code"] = t_type
@@ -782,12 +734,10 @@ def parse_japan_partner(soup, url):
     if vtype:
         specs["body_type"] = vtype
 
-    # Condition -> new_or_used
     cond = gp("Condition")
     if cond:
         row["new_or_used"] = explicit_new_used(cond)
 
-    # Options -> features
     features = []
     seen = set()
     om = re.search(r"OPTIONS\s+OF\s+[^\n]+\s*\n\s*([^\n]+)", text_all, re.I)
@@ -800,7 +750,6 @@ def parse_japan_partner(soup, url):
                 if up not in seen:
                     seen.add(up)
                     features.append(up)
-    # Special notes
     sn = re.search(r"Special\s*Notes\s*[:\-]\s*([^\n]+)", text_all, re.I)
     if sn:
         for item in re.split(r"[,|]", sn.group(1)):
@@ -811,7 +760,6 @@ def parse_japan_partner(soup, url):
 
     row["features"] = join_pipe(features[:60])
 
-    # Make / Model from URL: /Auto/23780/SAKAI/TS-30/...
     segments = [s for s in urlparse(url).path.strip("/").split("/") if s]
     if "Auto" in segments:
         idx = segments.index("Auto")
@@ -820,7 +768,6 @@ def parse_japan_partner(soup, url):
         if idx + 3 < len(segments):
             row["model"] = segments[idx + 3].title()
 
-    # Description from meta description (site summary)
     meta_desc = soup.find("meta", attrs={"name": "description"})
     if meta_desc and meta_desc.get("content"):
         row["description"] = f"<p>{clean_text(meta_desc.get('content'))}</p>"
@@ -831,20 +778,9 @@ def parse_japan_partner(soup, url):
 
     og_title = soup.find("meta", property="og:title")
     row["meta_title"] = clean_text(og_title.get("content")) if og_title and og_title.get("content") else row["title"]
-
-    # Country: Japan Partner is Japanese exporter
     row["country"] = "Japan"
 
-    # Images: main car folder /images/<hash>/
     folder = None
-    for img in soup.find_all("img"):
-        for attr in ("src", "data-src"):
-            v = img.get(attr) or ""
-            mm = re.search(r"/images/([a-f0-9]{8,})/", v, re.I)
-            if mm and "nissan" not in v.lower() or (mm and not folder):
-                # prefer first folder near main image
-                if not folder:
-                    folder = mm.group(1)
     og_img = soup.find("meta", property="og:image")
     if og_img and og_img.get("content"):
         mm = re.search(r"/images/([a-f0-9]{8,})/", og_img.get("content"), re.I)
@@ -859,7 +795,6 @@ def parse_japan_partner(soup, url):
                 v = img.get(attr) or ""
                 if f"/images/{folder}/" not in v:
                     continue
-                # full size (remove _t)
                 u = re.sub(r"_t(\.(?:jpg|jpeg|png))$", r"\1", v, flags=re.I)
                 if not u.startswith("http"):
                     u = urljoin("https://www.japan-partner.com", u)
@@ -867,7 +802,6 @@ def parse_japan_partner(soup, url):
                 if key not in seen_img:
                     seen_img.add(key)
                     image_urls.append(u)
-    # Fallback generic image extraction if folder not found
     if not image_urls:
         for img in soup.find_all("img"):
             for attr in ("src", "data-src"):
@@ -894,7 +828,6 @@ def parse_one2car(soup, url):
     row = {}
     specs = {}
 
-    # Stock ID from URL
     m = re.search(r"/(\d{6,})", url)
     if m:
         row["source_stock_id"] = m.group(1)
@@ -902,15 +835,12 @@ def parse_one2car(soup, url):
     h1 = soup.find("h1")
     row["title"] = clean_text(h1.get_text(" ", strip=True)) if h1 else NOT_AVAILABLE
 
-    # Year from title
     ty = extract_year(row["title"])
     if ty:
         specs["year"] = ty
 
-    # Price
     row["fob_price"], row["currency"] = _extract_price_from_text(text_all, "THB")
 
-    # Engine / Transmission / Body from title
     m = re.search(r"(\d\.\d)\s*(?:L)?", row["title"])
     if m:
         specs["engine_size_cc"] = str(int(float(m.group(1)) * 1000))
@@ -924,18 +854,15 @@ def parse_one2car(soup, url):
             specs["body_type"] = bt
             break
 
-    # Fuel
     if re.search(r"ดีเซล|diesel", text_all, re.I):
         specs["fuel"] = "Diesel"
     elif re.search(r"เบนซิน|petrol|gasoline", text_all, re.I):
         specs["fuel"] = "Petrol"
 
-    # Mileage from description (Thai: เลขไมล์: 133,213 กม.)
     mm = re.search(r"เลขไมล์\s*:?\s*([\d,]+)", text_all)
     if mm:
         specs["mileage_km"] = clean_number(mm.group(1))
 
-    # Color (สี: ขาว)
     cm = re.search(r"สี\s*:\s*([^\n]+)", text_all)
     if cm:
         val = clean_text(cm.group(1))
@@ -950,14 +877,11 @@ def parse_one2car(soup, url):
         elif "เงิน" in val:
             specs["colour"] = "Silver"
 
-    # Country
     row["country"] = "Thailand"
 
-    # Description
     desc_node = soup.select_one("div[class*='description'], div.detail, .showmore, .content-detail")
     if desc_node:
         html_desc = desc_node.decode_contents()
-        # clean links
         dsoup = BeautifulSoup(html_desc, "html.parser")
         for a in dsoup.find_all("a"):
             a.replace_with(a.get_text(" ", strip=True))
@@ -970,7 +894,6 @@ def parse_one2car(soup, url):
     meta_desc = soup.find("meta", attrs={"name": "description"})
     row["meta_description"] = clean_text(meta_desc.get("content")) if meta_desc and meta_desc.get("content") else NOT_AVAILABLE
 
-    # Images: gallery folder
     raw_imgs = []
     og = soup.find("meta", property="og:image")
     if og and og.get("content"):
@@ -1038,7 +961,6 @@ def parse_generic(soup, url):
     row["fob_price"] = jfields.get("fob_price", NOT_AVAILABLE)
     row["currency"] = jfields.get("currency", NOT_AVAILABLE)
 
-    # Description
     desc = product.get("description")
     row["description"] = f"<p>{clean_text(desc)}</p>" if desc else NOT_AVAILABLE
 
@@ -1047,7 +969,6 @@ def parse_generic(soup, url):
     meta_desc = soup.find("meta", attrs={"name": "description"})
     row["meta_description"] = clean_text(meta_desc.get("content")) if meta_desc and meta_desc.get("content") else NOT_AVAILABLE
 
-    # Images
     image_urls = []
     og = soup.find("meta", property="og:image")
     if og and og.get("content"):
@@ -1056,6 +977,37 @@ def parse_generic(soup, url):
     row["image_urls"] = image_urls
     row["specs"] = specs
     return row
+
+
+# ============================================================
+# URL HELPERS (run_job.py ke liye zaroori)
+# ============================================================
+def looks_like_vehicle_url(url):
+    path = urlparse(url).path
+    patterns = [
+        r"/for-sale/.*?/\d{5,}",
+        r"/products/.*?\.html",
+        r"/Auto/\d+/",
+        r"/id/\d+/",
+        r"/used-[^/]+/[^/]+/[A-Za-z0-9-]+/?$",
+        r"/used-cars/[^/]+/[^/]+/[A-Za-z0-9-]+/?$",
+        r"/[A-Z]{2,}\d{3,}/?$",
+    ]
+    return any(re.search(p, path, re.I) for p in patterns)
+
+
+def discover_vehicle_links(soup, base_url):
+    domain = urlparse(base_url).netloc.lower()
+    links = []
+    for anchor in soup.find_all("a", href=True):
+        full = urljoin(base_url, anchor["href"])
+        if urlparse(full).netloc.lower() != domain:
+            continue
+        if not looks_like_vehicle_url(full):
+            continue
+        if full not in links:
+            links.append(full)
+    return links
 
 
 # ============================================================
@@ -1083,13 +1035,11 @@ def build_vehicle_row(url, html, config):
     make = _na_if_empty(parsed.get("make"))
     model = _na_if_empty(parsed.get("model"))
 
-    # Fallback make/model from URL if missing
     segments = [s for s in urlparse(url).path.strip("/").split("/") if s]
     if make == NOT_AVAILABLE and len(segments) >= 2:
         make = segments[0].replace("-", " ").title()
         model = segments[1].replace("-", " ").title()
 
-    # Category logic: pickup -> cars
     combined_for_cat = " ".join([
         title, specs.get("body_type", ""),
         " ".join(str(v) for v in specs.values() if v)
@@ -1099,7 +1049,6 @@ def build_vehicle_row(url, html, config):
     else:
         category = classify_listing_category(combined_for_cat, specs.get("body_type"))
 
-    # new_or_used
     new_or_used = parsed.get("new_or_used")
     if not new_or_used or new_or_used == NOT_AVAILABLE:
         new_or_used = explicit_new_used(title + " " + str(parsed.get("description", "")))
