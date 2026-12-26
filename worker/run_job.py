@@ -23,10 +23,15 @@ BAD_TITLE_MARKERS = (
     "404 not found",
     "access denied",
     "just a moment",
+    "attention required",
     "captcha",
     "not found",
     "forbidden",
     "error",
+    "javascript is disabled",
+    "enable javascript",
+    "please enable",
+    "blocked",
 )
 
 
@@ -54,32 +59,27 @@ def finalize_row(row, image_urls, config, output_dir):
     saved_urls, saved_files = process_vehicle_images(
         image_urls, code, config, output_dir
     )
-
     if saved_urls:
         row["image_urls"] = "|".join(saved_urls)
         row["image_files"] = "|".join(saved_files)
     else:
         row["image_urls"] = NOT_AVAILABLE
         row["image_files"] = NOT_AVAILABLE
-
     return row
 
 
 def process_single_vehicle(url, config, output_dir):
     html, final_url, method = fetch_html(url, config)
     logging.info("Fetched vehicle %s via %s", final_url, method)
-
     row, image_urls = build_vehicle_row(final_url, html, config)
     if is_bad_title(row.get("title")):
         raise FetchError(f"blocked/invalid page parsed: {row.get('title')}")
-
     return finalize_row(row, image_urls, config, output_dir)
 
 
 def process_input_url(url, config, output_dir):
     html, final_url, method = fetch_html(url, config)
     logging.info("Fetched input %s via %s", final_url, method)
-
     soup = BeautifulSoup(html, "lxml")
     links = discover_vehicle_links(soup, final_url)
 
@@ -93,7 +93,6 @@ def process_input_url(url, config, output_dir):
     logging.info("Treating as category: %s | links=%s", final_url, len(links))
     max_links = int(config.get("max_links_per_category", 200))
     rows = []
-
     for link in links[:max_links]:
         try:
             polite_sleep(config)
@@ -103,18 +102,15 @@ def process_input_url(url, config, output_dir):
             logging.warning("Fetch failed %s | %s", link, exc)
         except Exception as exc:
             logging.exception("Parse failed %s | %s", link, exc)
-
     return rows
 
 
 def build_zip(output_dir):
     image_dir = os.path.join(output_dir, "images")
     zip_path = os.path.join(output_dir, "vehicle_images.zip")
-
     if not os.path.isdir(image_dir):
         logging.warning("No images directory found")
         return None
-
     files = [
         f for f in os.listdir(image_dir)
         if os.path.isfile(os.path.join(image_dir, f))
@@ -122,13 +118,9 @@ def build_zip(output_dir):
     if not files:
         logging.warning("No images downloaded, ZIP not created")
         return None
-
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for file_name in files:
-            archive.write(
-                os.path.join(image_dir, file_name),
-                arcname=file_name,
-            )
+            archive.write(os.path.join(image_dir, file_name), arcname=file_name)
     logging.info("ZIP created with %s images", len(files))
     return zip_path
 
@@ -145,16 +137,13 @@ def main():
 
     urls = job.get("urls", [])
     settings = job.get("settings", {})
-
     start = args.start or int(job.get("batch_start", 0))
     size = args.size or int(job.get("batch_size", 500))
     batch = urls[start : start + size]
-
     output_dir = job.get("output_dir", "output")
     setup_logging(output_dir)
 
     logging.info("Batch start=%s size=%s total_urls=%s", start, size, len(urls))
-
     rows = []
     for url in batch:
         try:
@@ -167,7 +156,6 @@ def main():
 
     csv_path = os.path.join(output_dir, "vehicles.csv")
     write_csv(rows, csv_path)
-
     zip_path = build_zip(output_dir)
     logging.info("CSV written: %s | rows=%s", csv_path, len(rows))
     logging.info("ZIP written: %s", zip_path or "no images")
