@@ -1,0 +1,55 @@
+name: Vehicle Scrape Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_file:
+        description: "Job JSON path"
+        required: true
+        type: string
+      batch_start:
+        description: "Batch start index"
+        required: false
+        default: "0"
+        type: string
+      batch_size:
+        description: "Batch size"
+        required: false
+        default: "500"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
+
+      - name: Run scraper
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -m worker.run_job \
+            --job "${{ inputs.job_file }}" \
+            --start "${{ inputs.batch_start }}" \
+            --size "${{ inputs.batch_size }}"
+
+      - name: Upload output
+        uses: actions/upload-artifact@v4
+        with:
+          name: vehicle-export-${{ github.run_id }}
+          path: output/
+          if-no-files-found: error
