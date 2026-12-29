@@ -1,0 +1,24 @@
+{
+  "urls": [
+    "https://www.universalmotorsltd.com/global/results/Toyota-Rav4-2022/cars/60446",
+    "https://www.universalmotorsltd.com/global/results/Toyota-YARIS-CROSS-2026/cars/58589",
+    "https://www.universalmotorsltd.com/global/results/Toyota-Hilux-2019/cars/60190",
+    "https://www.universalmotorsltd.com/global/results/CATERPILLAR-320-2023/machinery/86"
+  ],
+  "batch_start": 0,
+  "batch_size": 500,
+  "settings": {
+    "content_mode": "copy",
+    "use_playwright": true,
+    "use_curl_cffi": true,
+    "delay_min": 5.0,
+    "delay_max": 10.0,
+    "max_images": 30,
+    "resize": false,
+    "logo_path": "",
+    "watermark_text": "",
+    "watermark_image_path": "",
+    "max_links_per_category": 200,
+    "gemini_model": "gemini-2.5-flash"
+  }
+}
