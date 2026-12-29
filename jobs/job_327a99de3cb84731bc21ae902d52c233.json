@@ -1,0 +1,23 @@
+{
+  "urls": [
+    "https://www.kaidee.com/en/listing/83682713",
+    "https://www.kaidee.com/en/listing/130167",
+    "https://www.kaidee.com/en/listing/83808979"
+  ],
+  "batch_start": 0,
+  "batch_size": 500,
+  "settings": {
+    "content_mode": "copy",
+    "use_playwright": true,
+    "use_curl_cffi": true,
+    "delay_min": 5.0,
+    "delay_max": 10.0,
+    "max_images": 30,
+    "resize": false,
+    "logo_path": "",
+    "watermark_text": "",
+    "watermark_image_path": "",
+    "max_links_per_category": 200,
+    "gemini_model": "gemini-2.5-flash"
+  }
+}
