@@ -1,0 +1,25 @@
+{
+  "urls": [
+    "https://www.beforward.jp/bmw/3-series/cg089379/id/17917978/",
+    "https://www.beforward.jp/bmw/5-series/cg089370/id/17917969/",
+    "https://www.beforward.jp/bmw/mini/cf226810/id/17073450/",
+    "https://www.beforward.jp/bmw/x3/cf250399/id/17097694/",
+    "https://www.beforward.jp/bmw/4-series/cf226814/id/17073454/"
+  ],
+  "batch_start": 0,
+  "batch_size": 500,
+  "settings": {
+    "content_mode": "copy",
+    "use_playwright": true,
+    "use_curl_cffi": true,
+    "delay_min": 5.0,
+    "delay_max": 10.0,
+    "max_images": 30,
+    "resize": false,
+    "logo_path": "",
+    "watermark_text": "",
+    "watermark_image_path": "",
+    "max_links_per_category": 200,
+    "gemini_model": "gemini-2.5-flash"
+  }
+}
