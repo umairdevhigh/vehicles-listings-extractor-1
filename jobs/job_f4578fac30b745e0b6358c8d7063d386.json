@@ -1,0 +1,24 @@
+{
+  "urls": [
+    "https://www.one2car.com/for-sale/mercedes-benz-e200-amg-cgi-blueefficiency-\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e\u0e41\u0e25\u0e30\u0e1b\u0e23\u0e34\u0e21\u0e13\u0e11\u0e25-\u0e1b\u0e34\u0e48\u0e19\u0e40\u0e01\u0e25\u0e49\u0e32-\u0e16\u0e19\u0e19\u0e1a\u0e23\u0e21\u0e23\u0e32\u0e0a\u0e0a\u0e19\u0e19\u0e35/17775552",
+    "https://www.one2car.com/for-sale/porsche-cayenne-s-hybrid-\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e\u0e41\u0e25\u0e30\u0e1b\u0e23\u0e34\u0e21\u0e13\u0e11\u0e25-\u0e1b\u0e34\u0e48\u0e19\u0e40\u0e01\u0e25\u0e49\u0e32-\u0e16\u0e19\u0e19\u0e1a\u0e23\u0e21\u0e23\u0e32\u0e0a\u0e0a\u0e19\u0e19\u0e35/17775586",
+    "https://www.one2car.com/for-sale/honda-city-v-\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e\u0e41\u0e25\u0e30\u0e1b\u0e23\u0e34\u0e21\u0e13\u0e11\u0e25-\u0e40\u0e25\u0e35\u0e22\u0e1a\u0e14\u0e48\u0e27\u0e19\u0e23\u0e32\u0e21\u0e2d\u0e34\u0e19\u0e17\u0e23\u0e32-\u0e40\u0e01\u0e29\u0e15\u0e23\u0e19\u0e27\u0e21\u0e34\u0e19\u0e17\u0e23\u0e4c/17703769",
+    "https://www.one2car.com/for-sale/bmw-530e-elite-\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e\u0e41\u0e25\u0e30\u0e1b\u0e23\u0e34\u0e21\u0e13\u0e11\u0e25-\u0e2a\u0e38\u0e02\u0e38\u0e21\u0e27\u0e34\u0e17/17753272"
+  ],
+  "batch_start": 0,
+  "batch_size": 500,
+  "settings": {
+    "content_mode": "copy",
+    "use_playwright": true,
+    "use_curl_cffi": true,
+    "delay_min": 5.0,
+    "delay_max": 10.0,
+    "max_images": 30,
+    "resize": false,
+    "logo_path": "",
+    "watermark_text": "",
+    "watermark_image_path": "",
+    "max_links_per_category": 200,
+    "gemini_model": "gemini-2.5-flash"
+  }
+}
