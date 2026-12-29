@@ -1,0 +1,28 @@
+{
+  "urls": [
+    "https://www.beforward.jp/toyota/vellfire/cg030412/id/17858644/",
+    "https://www.beforward.jp/mercedes-benz/c-class/cf567642/id/17416978/",
+    "https://www.beforward.jp/jcb/jcb-others/cf899013/id/17750251/",
+    "https://www.beforward.jp/kubota/kubota-others/cf899015/id/17750253/",
+    "https://www.beforward.jp/volvo/volvo-others/cf899019/id/17750257/",
+    "https://www.beforward.jp/honda/step-wgn/bu212581/id/8548975/",
+    "https://www.beforward.jp/hyundai/santa-fe/bx281952/id/10505255/",
+    "https://www.beforward.jp/hyundai/santa-fe/bx281954/id/10505257/"
+  ],
+  "batch_start": 0,
+  "batch_size": 500,
+  "settings": {
+    "content_mode": "ai",
+    "use_playwright": true,
+    "use_curl_cffi": true,
+    "delay_min": 2.5,
+    "delay_max": 5.0,
+    "max_images": 30,
+    "resize": true,
+    "logo_path": "assets/logo_e139e7988bb6491bad151ea9a8a7734e.png",
+    "watermark_text": "Universal Motors LTD",
+    "watermark_image_path": "assets/watermark_c7aaf6a14e86471cbb45b62e2f628b34.png",
+    "max_links_per_category": 200,
+    "gemini_model": "gemini-2.5-flash"
+  }
+}

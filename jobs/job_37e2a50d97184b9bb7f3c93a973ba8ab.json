@@ -1,0 +1,32 @@
+{
+  "urls": [
+    "https://www.one2car.com/en/for-sale/suzuki-carry-bangkok-metropolitan-nakhon-pathom/19667243",
+    "https://www.one2car.com/en/for-sale/isuzu-d-max-s-space-cab-bangkok-metropolitan-on-nut/19636587?auc=true",
+    "https://www.japan-partner.com/Auto/41730/Toyota/PROBOX/car-for-sale.html",
+    "https://www.japan-partner.com/Auto/23780/SAKAI/TS-30/car-for-sale.html",
+    "https://www.beforward.jp/volvo/volvo-others/cf899019/id/17750257/",
+    "https://www.beforward.jp/honda/step-wgn/bu212581/id/8548975/",
+    "https://www.beforward.jp/hyundai/santa-fe/bx281952/id/10505255/",
+    "https://www.sbtjapan.com/used-cars/toyota/c-hr/AZ2911",
+    "https://www.sbtjapan.com/used-cars/toyota/excavator/DTQ2622",
+    "https://www.jaftim.com/used-toyota/coaster/21022",
+    "https://www.jaftim.com/used-man/tgx-26-500/35244",
+    "https://en.guazi.com/products/mitsubishi-pajero-2016-30l-green-35600km-at-4wd-7-seats-3ht8xbacr8.html"
+  ],
+  "batch_start": 0,
+  "batch_size": 500,
+  "settings": {
+    "content_mode": "copy",
+    "use_playwright": true,
+    "use_curl_cffi": true,
+    "delay_min": 2.5,
+    "delay_max": 5.0,
+    "max_images": 30,
+    "resize": false,
+    "logo_path": "assets/logo_da62d12c9a8e4764896373a97f409481.png",
+    "watermark_text": "",
+    "watermark_image_path": "",
+    "max_links_per_category": 200,
+    "gemini_model": "gemini-2.5-flash"
+  }
+}
