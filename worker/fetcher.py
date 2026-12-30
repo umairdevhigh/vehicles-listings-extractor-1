@@ -54,7 +54,6 @@ CURL_IMPERSONATIONS = (
     "edge101",
 )
 
-# Sites that are SPAs and need JS rendering via Playwright first
 SPA_SITES = ("guazi.com", "kaidee.com")
 
 
@@ -105,7 +104,6 @@ def _looks_blocked(html, status=None):
         ):
             return True
 
-        # Nearly-empty page = JS shell
         for tag in soup(["script", "style", "noscript", "svg"]):
             tag.decompose()
         visible = soup.get_text(" ", strip=True)
@@ -260,15 +258,43 @@ def _is_spa_site(url):
     return any(s in netloc for s in SPA_SITES)
 
 
+def _click_kaidee_see_more(page):
+    """Kaidee par 'See more (+7)' button click karo taaki hidden specs DOM me aa jayein."""
+    try:
+        clicked = page.evaluate(
+            """
+            () => {
+                const all = Array.from(document.querySelectorAll('button, a, div, span'));
+                for (const el of all) {
+                    const txt = (el.innerText || '').trim();
+                    if (/^see\\s+more/i.test(txt) && txt.length < 40) {
+                        try {
+                            el.click();
+                            return true;
+                        } catch(e) {}
+                    }
+                }
+                return false;
+            }
+            """
+        )
+        if clicked:
+            page.wait_for_timeout(1200)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _fetch_playwright_once(url, config):
     from playwright.sync_api import sync_playwright
 
     netloc = urlparse(url).netloc.lower()
     is_spa = _is_spa_site(url)
+    is_kaidee = "kaidee.com" in netloc
     timeout_ms = int(config.get("playwright_timeout_ms", 60000))
     wait_after = int(config.get("playwright_wait_ms", 3000))
 
-    # SPA sites (Kaidee, Guazi) need more time for JS API data
     if is_spa:
         wait_after = max(wait_after, 6000)
 
@@ -312,7 +338,6 @@ def _fetch_playwright_once(url, config):
             status = response.status if response else 200
 
             _wait_for_cf_challenge(page, max_wait_sec=18)
-
             page.wait_for_timeout(wait_after)
 
             try:
@@ -324,7 +349,6 @@ def _fetch_playwright_once(url, config):
             _dismiss_popups(page)
             page.wait_for_timeout(800)
 
-            # SPA sites: scroll to trigger lazy-loaded content (JSON-LD often injected late)
             if is_spa:
                 try:
                     page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
@@ -332,6 +356,15 @@ def _fetch_playwright_once(url, config):
                     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                     page.wait_for_timeout(1500)
                     page.evaluate("window.scrollTo(0, 0)")
+                except Exception:
+                    pass
+
+            if is_kaidee:
+                _click_kaidee_see_more(page)
+                try:
+                    page.wait_for_timeout(1200)
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
+                    page.wait_for_timeout(1000)
                 except Exception:
                     pass
 
@@ -359,7 +392,6 @@ def _fetch_playwright_once(url, config):
 
 
 def _fetch_playwright(url, config):
-    """Playwright with retries on blocked/error"""
     attempts = int(config.get("playwright_attempts", 2))
     last_error = None
 
@@ -415,7 +447,6 @@ def fetch_html(url, config):
     steps = []
 
     if _is_spa_site(url) and use_pw:
-        # SPA sites (Kaidee, Guazi): Playwright FIRST — requests gets empty shell
         steps.append(lambda: _fetch_playwright(url, config))
         steps.append(lambda: _fetch_direct(url, timeout))
         if use_curl:
