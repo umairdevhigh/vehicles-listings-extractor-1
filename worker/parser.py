@@ -176,7 +176,7 @@ def _pretty_model(value):
         "titanium-7": "Titanium 7", "skyline": "Skyline", "aqua": "Aqua",
         "ractis": "Ractis", "probox": "Probox", "ts-30": "TS-30",
         "kx015-4": "KX015-4", "r440": "R440", "discovery-4": "Discovery 4",
-        "tgx-26-500": "TGX 26.500",
+        "tgx-26-500": "TGX 26.500", "mu-x": "MU-X",
     }
     if slug in mapping:
         return mapping[slug]
@@ -472,6 +472,8 @@ def jsonld_fields(product):
     fields["steering"] = _map_steering(product.get("steeringPosition"))
     if product.get("seatingCapacity"):
         fields["seats"] = str(product["seatingCapacity"])
+    if product.get("numberOfDoors"):
+        fields["doors"] = str(product["numberOfDoors"])
     if product.get("vehicleIdentificationNumber"):
         vin = clean_text(product["vehicleIdentificationNumber"])
         if vin and "*" not in vin:
@@ -1242,6 +1244,7 @@ def parse_one2car(soup, url):
     if jf.get("engine_size_cc"): specs["engine_size_cc"] = jf["engine_size_cc"]
     if jf.get("transmission"): specs["transmission"] = jf["transmission"]
     if jf.get("seats"): specs["seats"] = jf["seats"]
+    if jf.get("doors"): specs["doors"] = jf["doors"]
     if jf.get("chassis_number"): specs["chassis_number"] = jf["chassis_number"]
     if jf.get("fob_price"):
         row["fob_price"] = jf["fob_price"]
@@ -1705,6 +1708,111 @@ def parse_jaftim(soup, url):
 # ============================================================
 # SITE 7: KAIDEE
 # ============================================================
+def _parse_kaidee_specs_from_text(text):
+    """Kaidee 'See more' expanded specs grid ko visible text se parse karo."""
+    out = {}
+    if not text:
+        return out
+
+    # Patterns: label on one line, value on next
+    def grab(pattern):
+        m = re.search(pattern, text, re.I)
+        return clean_text(m.group(1)) if m else None
+
+    val = grab(r"Year\s*\n?\s*(19[5-9]\d|20[0-2]\d)")
+    if val:
+        out["year"] = val
+
+    val = grab(r"Body Type\s*\n?\s*([A-Za-z0-9 /+-]+)")
+    if val:
+        out["body_type"] = val.title()
+
+    val = grab(r"Transmission\s*\n?\s*(AT|MT|Automatic|Manual|CVT)")
+    if val:
+        out["transmission"] = _map_trans(val)
+
+    val = grab(r"Mileage\s*\n?\s*([\d,]+)\s*km")
+    if val:
+        out["mileage_km"] = clean_number(val)
+
+    val = grab(r"Drive Type\s*\n?\s*(RWD|FWD|AWD|4WD|2WD|4x4)")
+    if val:
+        out["drivetrain"] = _map_drive(val)
+
+    val = grab(r"Engine\s*\n?\s*([\d,]+)\s*cc")
+    if val:
+        out["engine_size_cc"] = clean_number(val)
+
+    val = grab(r"Fuel\s*\n?\s*([A-Za-z]+)")
+    if val:
+        f = _map_fuel(val)
+        if f != NOT_AVAILABLE:
+            out["fuel"] = f
+
+    val = grab(r"Doors\s*\n?\s*(\d+)")
+    if val:
+        out["doors"] = clean_number(val)
+
+    val = grab(r"Seats\s*\n?\s*(\d+)")
+    if val:
+        out["seats"] = clean_number(val)
+
+    val = grab(r"Color\s*\n?\s*([A-Za-z ]+)")
+    if val:
+        c = _clean_colour(val)
+        if c != NOT_AVAILABLE:
+            out["colour"] = c
+
+    val = grab(r"Condition\s*\n?\s*(Used|New)")
+    if val:
+        out["condition"] = val.lower()
+
+    return out
+
+
+def _extract_kaidee_features(desc_raw):
+    """Description se common features extract karo."""
+    if not desc_raw:
+        return []
+    low = desc_raw.lower()
+    features = []
+
+    def add(up):
+        if up not in features:
+            features.append(up)
+
+    if re.search(r"\bairbag\b|ถุงลม", low):
+        add("AIRBAG")
+    if re.search(r"\bdvd\b", low):
+        add("DVD PLAYER")
+    if re.search(r"\blcd\b|จอ\s*lcd", low):
+        add("LCD SCREEN")
+    if re.search(r"multifunction", low):
+        add("MULTIFUNCTION STEERING")
+    if re.search(r"เบาะไฟฟ้า|power seat", low):
+        add("POWER SEAT")
+    if re.search(r"เบาะหนัง|leather seat", low):
+        add("LEATHER SEAT")
+    if re.search(r"ไฟตัดหมอก|fog light", low):
+        add("FOG LIGHTS")
+    if re.search(r"บันไดข้าง|side step", low):
+        add("SIDE STEPS")
+    if re.search(r"เซนเซอร์ถอยหลัง|parking sensor|rear sensor", low):
+        add("REAR PARKING SENSORS")
+    if re.search(r"แอร์\s*auto|auto\s*a/?c", low):
+        add("AUTO A/C")
+    if re.search(r"เบรกมือไฟฟ้า|electric parking brake", low):
+        add("ELECTRIC PARKING BRAKE")
+    if re.search(r"กระจกมองข้างปรับไฟฟ้า|power mirror", low):
+        add("POWER MIRRORS")
+    if re.search(r"เซ็นทรัลล๊อก|central lock", low):
+        add("CENTRAL LOCKING")
+    if re.search(r"กล้องหลัง|back camera|reverse camera", low):
+        add("BACK CAMERA")
+
+    return features
+
+
 def parse_kaidee(soup, url):
     row = {"specs": {}}
     specs = row["specs"]
@@ -1712,31 +1820,24 @@ def parse_kaidee(soup, url):
     product = find_vehicle_jsonld(soup)
     jf = jsonld_fields(product)
 
-    if jf.get("title"):
-        row["title"] = jf["title"]
-    if jf.get("make"):
-        row["make"] = jf["make"]
-    if jf.get("model"):
-        row["model"] = jf["model"]
+    if jf.get("title"): row["title"] = jf["title"]
+    if jf.get("make"): row["make"] = jf["make"]
+    if jf.get("model"): row["model"] = jf["model"]
     if jf.get("fob_price"):
         row["fob_price"] = jf["fob_price"]
         row["currency"] = jf.get("currency") or "THB"
-    if jf.get("condition"):
-        row["condition"] = jf["condition"].lower()
-    if jf.get("source_stock_id"):
-        row["source_stock_id"] = jf["source_stock_id"]
-    if jf.get("mileage_km"):
-        specs["mileage_km"] = jf["mileage_km"]
-    if jf.get("engine_size_cc"):
-        specs["engine_size_cc"] = jf["engine_size_cc"]
-    if jf.get("transmission"):
-        specs["transmission"] = jf["transmission"]
-    if jf.get("fuel"):
-        specs["fuel"] = jf["fuel"]
-    if jf.get("colour"):
-        specs["colour"] = jf["colour"]
-    if jf.get("year"):
-        specs["year"] = jf["year"]
+    if jf.get("condition"): row["condition"] = jf["condition"].lower()
+    if jf.get("source_stock_id"): row["source_stock_id"] = jf["source_stock_id"]
+    if jf.get("mileage_km"): specs["mileage_km"] = jf["mileage_km"]
+    if jf.get("engine_size_cc"): specs["engine_size_cc"] = jf["engine_size_cc"]
+    if jf.get("transmission"): specs["transmission"] = jf["transmission"]
+    if jf.get("fuel"): specs["fuel"] = jf["fuel"]
+    if jf.get("colour"): specs["colour"] = jf["colour"]
+    if jf.get("year"): specs["year"] = jf["year"]
+    if jf.get("body_type"): specs["body_type"] = jf["body_type"]
+    if jf.get("drivetrain"): specs["drivetrain"] = jf["drivetrain"]
+    if jf.get("seats"): specs["seats"] = jf["seats"]
+    if jf.get("doors"): specs["doors"] = jf["doors"]
 
     desc_raw = jf.get("description_raw") or ""
     if desc_raw:
@@ -1744,20 +1845,17 @@ def parse_kaidee(soup, url):
         desc_clean = re.sub(r"\s+", " ", desc_clean).strip()
         row["description"] = _text_to_html(desc_clean)
 
-    # Thai description se structured specs parse karo
+    # Step 1: Description-based fallback (loose)
     if desc_raw:
         yr_m = re.search(r"Year\.?\s*:\s*(\d{4})", desc_raw, re.I)
         if yr_m and "year" not in specs:
             specs["year"] = yr_m.group(1)
-
         eng_m = re.search(r"Engine\.?\s*:\s*([\d,]+)\s*(?:CC|cc)", desc_raw, re.I)
         if eng_m and "engine_size_cc" not in specs:
             specs["engine_size_cc"] = clean_number(eng_m.group(1))
-
         trans_m = re.search(r"Gearbox\s*:\s*([A-Za-z]+)", desc_raw, re.I)
         if trans_m and "transmission" not in specs:
             specs["transmission"] = _map_trans(trans_m.group(1))
-
         fuel_m = re.search(r"Type\.?\s*:\s*([^\n\.]+)", desc_raw, re.I)
         if fuel_m and "fuel" not in specs:
             fv = fuel_m.group(1).strip().lower()
@@ -1767,7 +1865,6 @@ def parse_kaidee(soup, url):
                 specs["fuel"] = "Petrol"
             elif "ไฮบริด" in fv or "hybrid" in fv:
                 specs["fuel"] = "Hybrid"
-
         col_m = re.search(r"Color\.?\s*:\s*([^\n\.]+)", desc_raw, re.I)
         if col_m and "colour" not in specs:
             cv = col_m.group(1).strip()
@@ -1780,7 +1877,6 @@ def parse_kaidee(soup, url):
                     break
             if "colour" not in specs:
                 specs["colour"] = _clean_colour(cv)
-
         mil_m = re.search(r"Mileage\.?\s*:\s*([\d,]+)(?:,?\s*XXX)?\s*KM", desc_raw, re.I)
         if mil_m and "mileage_km" not in specs:
             raw_mil = mil_m.group(1).replace(",", "")
@@ -1788,26 +1884,32 @@ def parse_kaidee(soup, url):
                 specs["mileage_km"] = raw_mil + "000"
             else:
                 specs["mileage_km"] = raw_mil
-
-        grade_m = re.search(
-            r"Grade\.?\s*:\s*([^\n]+?)(?=\s*(?:Engine|Brand|Model|Type|Gearbox)\b|$)",
-            desc_raw, re.I,
-        )
+        grade_m = re.search(r"Grade\.?\s*:\s*([^\n]+?)(?=\s*(?:Engine|Brand|Model|Type|Gearbox)\b|$)", desc_raw, re.I)
         if grade_m and "model_code" not in specs:
             g = clean_text(grade_m.group(1))
             if g and len(g) <= 50:
                 specs["model_code"] = g
 
-    # Body type from breadcrumb
-    for script in soup.find_all("script", type="application/ld+json"):
-        raw = script.string or ""
-        if "BreadcrumbList" in raw:
-            m = re.search(r'"position"\s*:\s*4\s*,\s*"name"\s*:\s*"([^"]+)"', raw)
-            if m:
-                bt = clean_text(m.group(1))
-                if bt and bt not in ("หน้าแรก", "ยานพาหนะ", "รถยนต์", "Home", "Vehicles", "Cars"):
-                    specs["body_type"] = bt
-            break
+    # Step 2: Visible text (after 'See more' click) — overrides description
+    text_all = visible_text(soup)
+    dom_specs = _parse_kaidee_specs_from_text(text_all)
+    for k, v in dom_specs.items():
+        if k == "condition":
+            row["condition"] = v
+        else:
+            specs[k] = v
+
+    # Step 3: Breadcrumb body type fallback only if still missing
+    if "body_type" not in specs:
+        for script in soup.find_all("script", type="application/ld+json"):
+            raw = script.string or ""
+            if "BreadcrumbList" in raw:
+                m = re.search(r'"position"\s*:\s*4\s*,\s*"name"\s*:\s*"([^"]+)"', raw)
+                if m:
+                    bt = clean_text(m.group(1))
+                    if bt and bt not in ("หน้าแรก", "ยานพาหนะ", "รถยนต์", "Home", "Vehicles", "Cars"):
+                        specs["body_type"] = bt
+                break
 
     ogt = soup.find("meta", property="og:title")
     row["meta_title"] = clean_text(ogt.get("content")) if ogt and ogt.get("content") else row.get("title", NOT_AVAILABLE)
@@ -1831,6 +1933,11 @@ def parse_kaidee(soup, url):
         m = re.search(r"/listing/(\d+)", urlparse(url).path)
         if m:
             row["source_stock_id"] = m.group(1)
+
+    # Features from description
+    feats = _extract_kaidee_features(desc_raw)
+    if feats:
+        row["features"] = join_pipe(feats[:60])
 
     images = product.get("image") if isinstance(product, dict) else None
     if isinstance(images, str):
@@ -1869,7 +1976,7 @@ def parse_generic(soup, url):
     row["make"] = jfields.get("make")
     row["model"] = jfields.get("model")
     for k in ("year", "mileage_km", "engine_size_cc", "transmission", "fuel",
-              "drivetrain", "steering", "body_type", "colour", "seats", "chassis_number"):
+              "drivetrain", "steering", "body_type", "colour", "seats", "chassis_number", "doors"):
         if jfields.get(k):
             specs[k] = jfields[k]
     if jfields.get("condition"):
@@ -1977,7 +2084,7 @@ def looks_like_vehicle_url(url):
         r"/used-[^/]+/[^/]+/[A-Za-z0-9-]+/?$",
         r"/used-cars/[^/]+/[^/]+/[A-Za-z0-9-]+/?$",
         r"/[A-Z]{2,}\d{3,}/?$",
-        r"/listing/\d+",       # Kaidee
+        r"/listing/\d+",
     ]
     return any(re.search(p, path, re.I) for p in patterns)
 
