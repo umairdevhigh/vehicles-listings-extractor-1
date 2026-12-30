@@ -19,19 +19,9 @@ from .utils import vehicle_code
 
 
 BAD_TITLE_MARKERS = (
-    "403 forbidden",
-    "404 not found",
-    "access denied",
-    "just a moment",
-    "attention required",
-    "captcha",
-    "not found",
-    "forbidden",
-    "error",
-    "javascript is disabled",
-    "enable javascript",
-    "please enable",
-    "blocked",
+    "403 forbidden", "404 not found", "access denied", "just a moment",
+    "attention required", "captcha", "not found", "forbidden", "error",
+    "javascript is disabled", "enable javascript", "please enable", "blocked",
 )
 
 
@@ -69,50 +59,79 @@ def finalize_row(row, image_urls, config, output_dir):
 
 
 def process_single_vehicle(url, config, output_dir):
+    """Returns (row_or_None, sold_url_or_None, failed_url_or_None)."""
     html, final_url, method = fetch_html(url, config)
     logging.info("Fetched vehicle %s via %s", final_url, method)
 
     row, image_urls = build_vehicle_row(final_url, html, config)
     if row is None:
         logging.info("SKIPPED (sold/unavailable): %s", final_url)
-        return None
+        return None, final_url, None
 
     if is_bad_title(row.get("title")):
         raise FetchError(f"blocked/invalid page parsed: {row.get('title')}")
 
-    return finalize_row(row, image_urls, config, output_dir)
+    return finalize_row(row, image_urls, config, output_dir), None, None
 
 
 def process_input_url(url, config, output_dir):
-    html, final_url, method = fetch_html(url, config)
+    """Returns (rows, sold_urls, failed_urls, done_urls)."""
+    rows, sold_urls, failed_urls, done_urls = [], [], [], []
+
+    try:
+        html, final_url, method = fetch_html(url, config)
+    except FetchError as exc:
+        logging.warning("Input fetch failed %s | %s", url, exc)
+        return rows, sold_urls, [url], done_urls
+
     logging.info("Fetched input %s via %s", final_url, method)
     soup = BeautifulSoup(html, "lxml")
     links = discover_vehicle_links(soup, final_url)
 
     if looks_like_vehicle_url(final_url) or not links:
         logging.info("Treating as vehicle: %s", final_url)
-        row, image_urls = build_vehicle_row(final_url, html, config)
+        try:
+            row, image_urls = build_vehicle_row(final_url, html, config)
+        except Exception as exc:
+            logging.exception("Parse failed %s | %s", final_url, exc)
+            failed_urls.append(final_url)
+            return rows, sold_urls, failed_urls, done_urls
+
         if row is None:
             logging.info("SKIPPED (sold/unavailable): %s", final_url)
-            return []
+            sold_urls.append(final_url)
+            return rows, sold_urls, failed_urls, done_urls
+
         if is_bad_title(row.get("title")):
-            raise FetchError(f"blocked/invalid page parsed: {row.get('title')}")
-        return [finalize_row(row, image_urls, config, output_dir)]
+            logging.warning("Invalid page parsed: %s", row.get("title"))
+            failed_urls.append(final_url)
+            return rows, sold_urls, failed_urls, done_urls
+
+        rows.append(finalize_row(row, image_urls, config, output_dir))
+        done_urls.append(url)
+        return rows, sold_urls, failed_urls, done_urls
 
     logging.info("Treating as category: %s | links=%s", final_url, len(links))
     max_links = int(config.get("max_links_per_category", 200))
-    rows = []
     for link in links[:max_links]:
         try:
             polite_sleep(config)
-            row = process_single_vehicle(link, config, output_dir)
+            row, sold_url, failed_url = process_single_vehicle(link, config, output_dir)
             if row is not None:
                 rows.append(row)
+                done_urls.append(link)
+            elif sold_url:
+                sold_urls.append(sold_url)
+            elif failed_url:
+                failed_urls.append(failed_url)
         except FetchError as exc:
             logging.warning("Fetch failed %s | %s", link, exc)
+            failed_urls.append(link)
         except Exception as exc:
             logging.exception("Parse failed %s | %s", link, exc)
-    return rows
+            failed_urls.append(link)
+
+    return rows, sold_urls, failed_urls, done_urls
 
 
 def build_zip(output_dir):
@@ -121,10 +140,7 @@ def build_zip(output_dir):
     if not os.path.isdir(image_dir):
         logging.warning("No images directory found")
         return None
-    files = [
-        f for f in os.listdir(image_dir)
-        if os.path.isfile(os.path.join(image_dir, f))
-    ]
+    files = [f for f in os.listdir(image_dir) if os.path.isfile(os.path.join(image_dir, f))]
     if not files:
         logging.warning("No images downloaded, ZIP not created")
         return None
@@ -133,6 +149,12 @@ def build_zip(output_dir):
             archive.write(os.path.join(image_dir, file_name), arcname=file_name)
     logging.info("ZIP created with %s images", len(files))
     return zip_path
+
+
+def write_url_list(path, urls):
+    with open(path, "w", encoding="utf-8") as f:
+        for u in urls:
+            f.write(u + "\n")
 
 
 def main():
@@ -154,20 +176,35 @@ def main():
     setup_logging(output_dir)
 
     logging.info("Batch start=%s size=%s total_urls=%s", start, size, len(urls))
-    rows = []
+
+    all_rows = []
+    all_sold = []
+    all_failed = []
+    all_done = []
+
     for url in batch:
         try:
             polite_sleep(settings)
-            rows.extend(process_input_url(url, settings, output_dir))
-        except FetchError as exc:
-            logging.warning("Input fetch failed %s | %s", url, exc)
+            rows, sold, failed, done = process_input_url(url, settings, output_dir)
+            all_rows.extend(rows)
+            all_sold.extend(sold)
+            all_failed.extend(failed)
+            all_done.extend(done)
         except Exception as exc:
             logging.exception("Input failed %s | %s", url, exc)
+            all_failed.append(url)
 
     csv_path = os.path.join(output_dir, "vehicles.csv")
-    write_csv(rows, csv_path)
+    write_csv(all_rows, csv_path)
+
+    write_url_list(os.path.join(output_dir, "sold_urls.txt"), all_sold)
+    write_url_list(os.path.join(output_dir, "failed_urls.txt"), all_failed)
+    write_url_list(os.path.join(output_dir, "done_urls.txt"), all_done)
+
     zip_path = build_zip(output_dir)
-    logging.info("CSV written: %s | rows=%s", csv_path, len(rows))
+
+    logging.info("CSV written: %s | rows=%s", csv_path, len(all_rows))
+    logging.info("Done=%s Sold=%s Failed=%s", len(all_done), len(all_sold), len(all_failed))
     logging.info("ZIP written: %s", zip_path or "no images")
 
 
