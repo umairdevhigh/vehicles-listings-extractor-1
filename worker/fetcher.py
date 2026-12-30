@@ -54,6 +54,9 @@ CURL_IMPERSONATIONS = (
     "edge101",
 )
 
+# Sites that are SPAs and need JS rendering via Playwright first
+SPA_SITES = ("guazi.com", "kaidee.com")
+
 
 def _headers(referer=None):
     headers = {
@@ -102,6 +105,7 @@ def _looks_blocked(html, status=None):
         ):
             return True
 
+        # Nearly-empty page = JS shell
         for tag in soup(["script", "style", "noscript", "svg"]):
             tag.decompose()
         visible = soup.get_text(" ", strip=True)
@@ -236,13 +240,11 @@ def _human_like_behavior(page):
 
 
 def _wait_for_cf_challenge(page, max_wait_sec=18):
-    """Cloudflare 'Just a moment...' challenge ko wait karke resolve hone do"""
     deadline = time.time() + max_wait_sec
     while time.time() < deadline:
         try:
             html = page.content()
-            status = None
-            if not _looks_like_cf_challenge(html, status):
+            if not _looks_like_cf_challenge(html, None):
                 return True
         except Exception:
             pass
@@ -253,13 +255,21 @@ def _wait_for_cf_challenge(page, max_wait_sec=18):
     return False
 
 
+def _is_spa_site(url):
+    netloc = urlparse(url).netloc.lower()
+    return any(s in netloc for s in SPA_SITES)
+
+
 def _fetch_playwright_once(url, config):
     from playwright.sync_api import sync_playwright
 
     netloc = urlparse(url).netloc.lower()
+    is_spa = _is_spa_site(url)
     timeout_ms = int(config.get("playwright_timeout_ms", 60000))
     wait_after = int(config.get("playwright_wait_ms", 3000))
-    if "guazi.com" in netloc:
+
+    # SPA sites (Kaidee, Guazi) need more time for JS API data
+    if is_spa:
         wait_after = max(wait_after, 6000)
 
     with sync_playwright() as p:
@@ -294,12 +304,6 @@ def _fetch_playwright_once(url, config):
                     query: (params) => Promise.resolve({ state: 'granted' })
                 })
             });
-            const originalQuery = window.navigator.permissions.query;
-            window.navigator.permissions.query = (parameters) => (
-                parameters.name === 'notifications' ?
-                    Promise.resolve({ state: Notification.permission }) :
-                    originalQuery(parameters)
-            );
             """
         )
         page = context.new_page()
@@ -307,7 +311,6 @@ def _fetch_playwright_once(url, config):
             response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             status = response.status if response else 200
 
-            # Pehle CF challenge wait karo
             _wait_for_cf_challenge(page, max_wait_sec=18)
 
             page.wait_for_timeout(wait_after)
@@ -321,10 +324,14 @@ def _fetch_playwright_once(url, config):
             _dismiss_popups(page)
             page.wait_for_timeout(800)
 
-            if "guazi.com" in netloc:
+            # SPA sites: scroll to trigger lazy-loaded content (JSON-LD often injected late)
+            if is_spa:
                 try:
                     page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
-                    page.wait_for_timeout(1200)
+                    page.wait_for_timeout(1500)
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    page.wait_for_timeout(1500)
+                    page.evaluate("window.scrollTo(0, 0)")
                 except Exception:
                     pass
 
@@ -352,7 +359,7 @@ def _fetch_playwright_once(url, config):
 
 
 def _fetch_playwright(url, config):
-    """Playwright with 2 retries on blocked/error"""
+    """Playwright with retries on blocked/error"""
     attempts = int(config.get("playwright_attempts", 2))
     last_error = None
 
@@ -362,8 +369,7 @@ def _fetch_playwright(url, config):
         except Exception as exc:
             last_error = str(exc)
             if attempt < attempts - 1:
-                wait_s = random.uniform(8, 16)
-                time.sleep(wait_s)
+                time.sleep(random.uniform(8, 16))
 
     raise FetchError(f"playwright blocked after {attempts} attempts | {last_error}")
 
@@ -399,7 +405,6 @@ def _fetch_translate_proxy(url, timeout):
 def fetch_html(url, config):
     timeout = int(config.get("timeout", 30))
     errors = []
-    netloc = urlparse(url).netloc.lower()
 
     use_pw = config.get("use_playwright", True)
     use_curl = config.get("use_curl_cffi", True)
@@ -408,7 +413,9 @@ def fetch_html(url, config):
         raise FetchError("disabled")
 
     steps = []
-    if "guazi.com" in netloc and use_pw:
+
+    if _is_spa_site(url) and use_pw:
+        # SPA sites (Kaidee, Guazi): Playwright FIRST — requests gets empty shell
         steps.append(lambda: _fetch_playwright(url, config))
         steps.append(lambda: _fetch_direct(url, timeout))
         if use_curl:
