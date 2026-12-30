@@ -13,7 +13,7 @@ import streamlit as st
 
 
 # ============================================================
-# CONFIG / SECRETS
+# SECRETS
 # ============================================================
 def secret(name, default=""):
     try:
@@ -27,21 +27,152 @@ GITHUB_REPO = str(secret("GITHUB_REPO", "")).strip()
 GITHUB_BRANCH = str(secret("GITHUB_BRANCH", "main")).strip()
 WORKFLOW_FILE = "scrape.yml"
 
+LOGO_URL = "https://www.universalmotorsltd.com/assets/images/logo-official.png"
+
 st.set_page_config(
-    page_title="Vehicle Listing Extractor",
+    page_title="Universal Motors · Vehicle Listing Extractor",
     page_icon="🚗",
     layout="wide",
 )
 
-for key, value in {
+for k, v in {
     "job_submitted": False,
     "submit_time": 0.0,
     "run_id": None,
     "job_file": "",
     "artifact_cache": {},
+    "total_input_urls": 0,
 }.items():
-    if key not in st.session_state:
-        st.session_state[key] = value
+    if k not in st.session_state:
+        st.session_state[k] = v
+
+
+# ============================================================
+# GLOBAL CSS — Universal Motors branding
+# ============================================================
+st.markdown(
+    """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+
+:root {
+  --um-primary: #25254E;
+  --um-gold: #FAB619;
+  --um-red: #CB2127;
+  --um-green: #26D467;
+  --um-bg: #F5FCFF;
+}
+
+.stApp { background: var(--um-bg); }
+header[data-testid="stHeader"] { display: none; }
+.block-container { padding-top: 1.6rem; max-width: 1240px; }
+
+/* Header */
+.um-header {
+  display: flex; align-items: center; gap: 18px;
+  padding: 18px 22px; margin-bottom: 1.4rem;
+  background: #ffffff; border-radius: 16px;
+  border: 1px solid #e6edf2;
+  box-shadow: 0 2px 12px rgba(37,37,78,0.05);
+}
+.um-logo { height: 58px; width: auto; }
+.um-title h1 {
+  color: var(--um-primary); font-size: 1.75rem;
+  font-weight: 800; margin: 0; letter-spacing: -0.02em;
+}
+.um-title p { color: #5a5a7a; margin: 4px 0 0; font-size: 0.9rem; }
+
+/* Buttons */
+div.stButton > button {
+  border-radius: 10px; font-weight: 600;
+  border: 1px solid #e6edf2;
+}
+div.stButton > button[kind="primary"] {
+  background: var(--um-primary); color: #fff; border: none;
+}
+div.stButton > button[kind="primary"]:hover {
+  background: var(--um-gold); color: var(--um-primary);
+}
+
+/* Stat cards */
+.um-stats {
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  gap: 12px; margin: 1rem 0 0.8rem;
+}
+.um-stat {
+  background: #fff; border-radius: 14px; padding: 14px 16px;
+  border: 1px solid #e6edf2;
+  box-shadow: 0 2px 6px rgba(37,37,78,0.05);
+}
+.um-stat .label {
+  font-size: 0.7rem; text-transform: uppercase;
+  letter-spacing: 0.06em; color: #7a7a94; font-weight: 600;
+}
+.um-stat .value {
+  font-size: 1.65rem; font-weight: 800;
+  color: var(--um-primary); margin-top: 4px; line-height: 1.1;
+}
+.um-stat.done .value { color: var(--um-green); }
+.um-stat.pending .value { color: var(--um-gold); }
+.um-stat.sold .value { color: var(--um-red); }
+.um-stat.failed .value { color: #8a8aa0; }
+
+/* Progress */
+.um-progress-wrap {
+  background: #fff; border-radius: 14px; padding: 16px 18px;
+  border: 1px solid #e6edf2; margin-bottom: 1rem;
+}
+.um-progress-label {
+  display: flex; justify-content: space-between;
+  font-size: 0.8rem; color: #5a5a7a; margin-bottom: 8px; font-weight: 600;
+}
+.um-progress-track {
+  height: 10px; background: #eef4f8; border-radius: 99px; overflow: hidden;
+}
+.um-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--um-primary), var(--um-green));
+  border-radius: 99px;
+  transition: width 0.4s ease;
+}
+
+/* Footer */
+.um-footer {
+  position: fixed; bottom: 14px; left: 22px; z-index: 999;
+  font-size: 0.72rem; color: #6a6a85;
+  background: rgba(255,255,255,0.92);
+  padding: 6px 12px; border-radius: 10px;
+  border: 1px solid #e6edf2;
+  backdrop-filter: blur(6px);
+}
+.um-footer b { color: var(--um-primary); }
+.um-footer a { color: var(--um-gold); text-decoration: none; font-weight: 600; }
+
+/* Polish */
+.stExpander { border: 1px solid #e6edf2 !important; border-radius: 12px !important; }
+div[data-testid="stTextArea"] textarea { border-radius: 10px !important; }
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
+
+# ============================================================
+# HEADER
+# ============================================================
+st.markdown(
+    f"""
+<div class="um-header">
+  <img class="um-logo" src="{LOGO_URL}" onerror="this.style.display='none'" />
+  <div class="um-title">
+    <h1>Vehicle Listing Extractor</h1>
+    <p>Universal Motors Ltd · Bulk vehicle data &amp; image export</p>
+  </div>
+</div>
+""",
+    unsafe_allow_html=True,
+)
 
 
 # ============================================================
@@ -58,7 +189,6 @@ def gh_headers():
 def gh_put_file(path, data, message):
     if isinstance(data, str):
         data = data.encode("utf-8")
-
     url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{path}"
     payload = {
         "message": message,
@@ -106,15 +236,12 @@ def find_run_for_submission():
     r = requests.get(url, headers=gh_headers(), timeout=30)
     if r.status_code != 200:
         return None, f"Runs fetch failed ({r.status_code}): {r.text}"
-
     runs = r.json().get("workflow_runs", [])
     since = float(st.session_state.get("submit_time", 0)) - 10
-
     for run in runs:
         created = parse_github_time(run.get("created_at"))
         if created >= since:
             return run, None
-
     return None, "Run abhi queue mein hai, thoda wait karke Refresh dabao."
 
 
@@ -140,7 +267,6 @@ def download_artifact_zip(artifact_id):
         f"artifacts/{artifact_id}/zip"
     )
     r = requests.get(api_url, headers=gh_headers(), allow_redirects=False, timeout=60)
-
     if r.status_code in (301, 302, 303, 307, 308):
         location = r.headers.get("Location")
         if not location:
@@ -149,10 +275,8 @@ def download_artifact_zip(artifact_id):
         if r2.status_code != 200:
             raise RuntimeError(f"Artifact download failed ({r2.status_code})")
         return r2.content
-
     if r.status_code == 200:
         return r.content
-
     raise RuntimeError(f"Artifact download failed ({r.status_code}): {r.text[:300]}")
 
 
@@ -163,89 +287,94 @@ def extract_artifact_outputs(artifact_zip_bytes):
         "images_zip_bytes": None,
         "images_zip_name": None,
         "log_text": None,
+        "sold_text": None,
+        "failed_text": None,
+        "done_text": None,
     }
     try:
         with zipfile.ZipFile(io.BytesIO(artifact_zip_bytes)) as zf:
             for name in zf.namelist():
                 low = name.lower()
+                base = os.path.basename(name)
                 if low.endswith("vehicles.csv"):
                     result["csv_bytes"] = zf.read(name)
-                    result["csv_name"] = os.path.basename(name)
+                    result["csv_name"] = base
                 elif low.endswith("vehicle_images.zip"):
                     result["images_zip_bytes"] = zf.read(name)
-                    result["images_zip_name"] = os.path.basename(name)
+                    result["images_zip_name"] = base
                 elif low.endswith("run.log"):
                     try:
-                        result["log_text"] = zf.read(name).decode(
-                            "utf-8", errors="replace"
-                        )
+                        result["log_text"] = zf.read(name).decode("utf-8", errors="replace")
                     except Exception:
                         pass
+                elif low.endswith("sold_urls.txt"):
+                    result["sold_text"] = zf.read(name).decode("utf-8", errors="replace")
+                elif low.endswith("failed_urls.txt"):
+                    result["failed_text"] = zf.read(name).decode("utf-8", errors="replace")
+                elif low.endswith("done_urls.txt"):
+                    result["done_text"] = zf.read(name).decode("utf-8", errors="replace")
     except Exception as exc:
         result["log_text"] = f"Artifact unzip error: {exc}"
     return result
 
 
-# ============================================================
-# UI HEADER
-# ============================================================
-st.title("🚗 Vehicle Listing Extractor")
-st.caption("CSV + image ZIP. Missing value = Not Available. No invented data.")
+def count_lines(text):
+    if not text:
+        return 0
+    return len([ln for ln in text.splitlines() if ln.strip()])
 
+
+# ============================================================
+# INPUT FORM
+# ============================================================
+st.markdown("#### 📥 Input URLs")
 urls_text = st.text_area(
     "Vehicle / category URLs (one per line)",
-    height=180,
-    placeholder="https://www.jaftim.com/used-toyota/hilux/21700",
+    height=160,
+    placeholder="https://www.kaidee.com/listing/83818501\nhttps://www.beforward.jp/...",
+    label_visibility="collapsed",
 )
 
-col1, col2 = st.columns(2)
-with col1:
+c1, c2, c3, c4 = st.columns([1, 1, 1, 1])
+with c1:
     batch_start = st.number_input("Batch start", min_value=0, value=0)
-with col2:
+with c2:
     batch_size = st.number_input("Batch size", min_value=1, max_value=2000, value=500)
+with c3:
+    delay_min = st.slider("Delay min (s)", 1.0, 10.0, 1.5, 0.5)
+with c4:
+    delay_max = st.slider("Delay max (s)", 2.0, 20.0, 4.0, 0.5)
 
-col3, col4 = st.columns(2)
-with col3:
-    delay_min = st.slider("Delay min (sec)", 1.0, 10.0, 1.5, 0.5)
-with col4:
-    delay_max = st.slider("Delay max (sec)", 2.0, 20.0, 4.0, 0.5)
+with st.expander("⚙️ Advanced — AI & Image Options"):
+    content_mode = st.radio(
+        "Description / Meta",
+        ["Copy from site", "AI generate"],
+        horizontal=True,
+    )
+    st.markdown("**Image processing**")
+    col5, col6, col7 = st.columns(3)
+    with col5:
+        resize = st.checkbox("Resize", value=False)
+    with col6:
+        use_logo = st.checkbox("Logo", value=False)
+    with col7:
+        use_watermark = st.checkbox("Watermark", value=False)
+    logo_file = st.file_uploader("Logo", type=["png", "jpg", "jpeg"]) if use_logo else None
+    watermark_text = st.text_input("Watermark text") if use_watermark else ""
+    watermark_file = (
+        st.file_uploader("Watermark image", type=["png", "jpg", "jpeg"])
+        if use_watermark
+        else None
+    )
 
-content_mode = st.radio(
-    "Description / Meta",
-    ["Copy from site", "AI generate"],
-    horizontal=True,
-)
-
-st.subheader("Image processing")
-col5, col6, col7 = st.columns(3)
-with col5:
-    resize = st.checkbox("Resize", value=False)
-with col6:
-    use_logo = st.checkbox("Logo", value=False)
-with col7:
-    use_watermark = st.checkbox("Watermark", value=False)
-
-logo_file = st.file_uploader("Logo", type=["png", "jpg", "jpeg"]) if use_logo else None
-watermark_text = st.text_input("Watermark text") if use_watermark else ""
-watermark_file = (
-    st.file_uploader("Watermark image", type=["png", "jpg", "jpeg"])
-    if use_watermark
-    else None
-)
-
-st.caption("Mirror flip OFF. Image limit 30. ZIP aur CSV names same honge.")
+submit = st.button("🚀 Start Extraction", type="primary", use_container_width=True)
 
 
 # ============================================================
 # SUBMIT JOB
 # ============================================================
-if st.button("🚀 Submit Job", type="primary"):
-    urls = [
-        line.strip()
-        for line in urls_text.splitlines()
-        if line.strip().startswith("http")
-    ]
-
+if submit:
+    urls = [ln.strip() for ln in urls_text.splitlines() if ln.strip().startswith("http")]
     if not urls:
         st.error("Valid URL nahi mila.")
     elif not GITHUB_TOKEN or not GITHUB_REPO:
@@ -266,12 +395,10 @@ if st.button("🚀 Submit Job", type="primary"):
                 "max_links_per_category": 200,
                 "gemini_model": "gemini-2.5-flash",
             }
-
             if logo_file:
                 logo_path = f"assets/logo_{uuid.uuid4().hex}.png"
                 gh_put_file(logo_path, logo_file.getvalue(), "Add logo")
                 settings["logo_path"] = logo_path
-
             if watermark_file:
                 wm_path = f"assets/watermark_{uuid.uuid4().hex}.png"
                 gh_put_file(wm_path, watermark_file.getvalue(), "Add watermark")
@@ -283,43 +410,37 @@ if st.button("🚀 Submit Job", type="primary"):
                 "batch_size": int(batch_size),
                 "settings": settings,
             }
-
             job_file = f"jobs/job_{uuid.uuid4().hex}.json"
-            gh_put_file(
-                job_file,
-                json.dumps(job, indent=2),
-                "Create vehicle scrape job",
-            )
+            gh_put_file(job_file, json.dumps(job, indent=2), "Create vehicle scrape job")
 
             st.session_state["submit_time"] = time.time()
             st.session_state["job_submitted"] = True
             st.session_state["run_id"] = None
             st.session_state["job_file"] = job_file
             st.session_state["artifact_cache"] = {}
+            st.session_state["total_input_urls"] = len(urls)
 
             trigger_workflow(job_file, batch_start, batch_size)
             st.success("Job submitted successfully!")
             time.sleep(1)
             st.rerun()
-
         except Exception as exc:
             st.error(f"Job submit failed: {exc}")
 
 
 # ============================================================
-# STATUS + ARTIFACT DOWNLOADS
+# STATUS + STATS + ARTIFACTS
 # ============================================================
 if st.session_state.get("job_submitted"):
-    st.divider()
-    st.subheader("📊 Job Status")
+    st.markdown("### 📊 Run Status")
 
     top_a, top_b, top_c = st.columns([1, 1, 1])
     with top_a:
-        refresh_now = st.button("🔄 Refresh Status", use_container_width=True)
+        refresh_now = st.button("🔄 Refresh", use_container_width=True)
     with top_b:
-        auto_refresh = st.checkbox("Auto-refresh every 5s", value=False)
+        auto_refresh = st.checkbox("Auto-refresh 5s", value=False)
     with top_c:
-        if st.button("🧹 Clear Status", use_container_width=True):
+        if st.button("🧹 Clear", use_container_width=True):
             st.session_state["job_submitted"] = False
             st.session_state["run_id"] = None
             st.session_state["artifact_cache"] = {}
@@ -327,7 +448,6 @@ if st.session_state.get("job_submitted"):
 
     run = None
     err = None
-
     if st.session_state.get("run_id"):
         run, err = get_run_by_id(st.session_state["run_id"])
     else:
@@ -335,8 +455,22 @@ if st.session_state.get("job_submitted"):
         if run:
             st.session_state["run_id"] = run["id"]
 
+    total = st.session_state.get("total_input_urls", 0)
+
     if err and not run:
         st.info(err)
+        st.markdown(
+            f"""
+<div class="um-stats">
+  <div class="um-stat"><div class="label">Total URLs</div><div class="value">{total}</div></div>
+  <div class="um-stat done"><div class="label">Done</div><div class="value">—</div></div>
+  <div class="um-stat pending"><div class="label">Pending</div><div class="value">{total}</div></div>
+  <div class="um-stat sold"><div class="label">Sold</div><div class="value">—</div></div>
+  <div class="um-stat failed"><div class="label">Failed</div><div class="value">—</div></div>
+</div>
+""",
+            unsafe_allow_html=True,
+        )
     elif run:
         run_id = run.get("id")
         status = run.get("status")
@@ -344,28 +478,39 @@ if st.session_state.get("job_submitted"):
         html_url = run.get("html_url", "")
         created_at = run.get("created_at", "")
 
-        st.write(f"**Run ID:** `{run_id}`")
-        st.write(f"**Status:** `{status}`")
-        st.write(f"**Conclusion:** `{conclusion}`")
-        if created_at:
-            st.write(f"**Started:** `{created_at}`")
-
+        st.caption(
+            f"Run `{run_id}` · Status: **{status}** · Conclusion: **{conclusion}** · Started: `{created_at}`"
+        )
         if html_url:
             st.markdown(f"[🔗 Open Full GitHub Actions Logs]({html_url})")
 
         if status != "completed":
-            st.warning("⏳ Job abhi chal raha hai...")
+            st.markdown(
+                f"""
+<div class="um-progress-wrap">
+  <div class="um-progress-label"><span>Extraction in progress…</span><span>Queued</span></div>
+  <div class="um-progress-track"><div class="um-progress-fill" style="width:8%"></div></div>
+</div>
+<div class="um-stats">
+  <div class="um-stat"><div class="label">Total URLs</div><div class="value">{total}</div></div>
+  <div class="um-stat done"><div class="label">Done</div><div class="value">—</div></div>
+  <div class="um-stat pending"><div class="label">Pending</div><div class="value">{total}</div></div>
+  <div class="um-stat sold"><div class="label">Sold</div><div class="value">—</div></div>
+  <div class="um-stat failed"><div class="label">Failed</div><div class="value">—</div></div>
+</div>
+""",
+                unsafe_allow_html=True,
+            )
             if auto_refresh:
                 time.sleep(5)
                 st.rerun()
 
         else:
-            if conclusion == "success":
-                st.success("✅ Job mukammal ho gaya!")
-            else:
-                st.error(f"❌ Job fail hua: {conclusion}")
-
             artifacts, art_err = get_run_artifacts(run_id)
+            done_n = sold_n = failed_n = 0
+            cached = None
+            extracted = None
+
             if art_err:
                 st.error(art_err)
             elif not artifacts:
@@ -374,13 +519,7 @@ if st.session_state.get("job_submitted"):
                 for art in artifacts:
                     art_id = art["id"]
                     art_name = art["name"]
-                    size_kb = art.get("size_in_bytes", 0) / 1024
-
-                    st.markdown(f"### 📦 Artifact: `{art_name}` ({size_kb:.1f} KB)")
-
                     cache_key = f"artifact_{art_id}"
-
-                    # Success par auto-load kar do
                     if cache_key not in st.session_state["artifact_cache"]:
                         if refresh_now or conclusion == "success":
                             with st.spinner("Artifact download ho raha hai..."):
@@ -390,67 +529,135 @@ if st.session_state.get("job_submitted"):
                                     st.session_state["artifact_cache"][cache_key] = {
                                         "raw_zip": raw_zip,
                                         "extracted": extracted,
+                                        "name": art_name,
+                                        "size": art.get("size_in_bytes", 0),
                                     }
                                 except Exception as exc:
                                     st.error(f"Artifact download error: {exc}")
-
                     cached = st.session_state["artifact_cache"].get(cache_key)
                     if cached:
-                        raw_zip = cached["raw_zip"]
                         extracted = cached["extracted"]
+                        break
 
+            if extracted:
+                done_n = count_lines(extracted.get("done_text"))
+                sold_n = count_lines(extracted.get("sold_text"))
+                failed_n = count_lines(extracted.get("failed_text"))
+                processed = done_n + sold_n + failed_n
+                pending_n = max(0, total - processed)
+                pct = 100.0 if total == 0 else min(100.0, round(processed * 100.0 / total))
+            else:
+                pending_n = total
+                pct = 0
+
+            st.markdown(
+                f"""
+<div class="um-progress-wrap">
+  <div class="um-progress-label"><span>Extraction progress</span><span>{pct}%</span></div>
+  <div class="um-progress-track"><div class="um-progress-fill" style="width:{pct}%"></div></div>
+</div>
+<div class="um-stats">
+  <div class="um-stat"><div class="label">Total URLs</div><div class="value">{total}</div></div>
+  <div class="um-stat done"><div class="label">Done</div><div class="value">{done_n}</div></div>
+  <div class="um-stat pending"><div class="label">Pending</div><div class="value">{pending_n}</div></div>
+  <div class="um-stat sold"><div class="label">Sold</div><div class="value">{sold_n}</div></div>
+  <div class="um-stat failed"><div class="label">Failed</div><div class="value">{failed_n}</div></div>
+</div>
+""",
+                unsafe_allow_html=True,
+            )
+
+            if conclusion == "success":
+                st.success("✅ Job mukammal ho gaya!")
+            elif conclusion:
+                st.error(f"❌ Job fail hua: {conclusion}")
+
+            if cached and extracted:
+                art_name = cached["name"]
+                raw_zip = cached["raw_zip"]
+
+                st.markdown("#### 📦 Downloads")
+
+                d1, d2, d3, d4, d5 = st.columns(5)
+
+                with d1:
+                    st.download_button(
+                        label="Full Artifact (.zip)",
+                        data=raw_zip,
+                        file_name=f"{art_name}.zip",
+                        mime="application/zip",
+                        use_container_width=True,
+                    )
+                with d2:
+                    if extracted.get("csv_bytes"):
+                        csv_name = extracted.get("csv_name") or "vehicles.csv"
                         st.download_button(
-                            label=f"⬇️ Download Full Artifact ({art_name}.zip)",
-                            data=raw_zip,
-                            file_name=f"{art_name}.zip",
+                            label=f"⬇️ {csv_name}",
+                            data=extracted["csv_bytes"],
+                            file_name=csv_name,
+                            mime="text/csv",
+                            use_container_width=True,
+                        )
+                with d3:
+                    if extracted.get("images_zip_bytes"):
+                        img_name = extracted.get("images_zip_name") or "vehicle_images.zip"
+                        mb = len(extracted["images_zip_bytes"]) / (1024 * 1024)
+                        st.download_button(
+                            label=f"⬇️ {img_name} ({mb:.1f} MB)",
+                            data=extracted["images_zip_bytes"],
+                            file_name=img_name,
                             mime="application/zip",
-                            key=f"dl_full_{art_id}",
+                            use_container_width=True,
+                        )
+                with d4:
+                    if extracted.get("sold_text") is not None:
+                        st.download_button(
+                            label=f"⬇️ sold_urls.txt ({sold_n})",
+                            data=extracted["sold_text"] or "",
+                            file_name="sold_urls.txt",
+                            mime="text/plain",
+                            use_container_width=True,
+                        )
+                with d5:
+                    if extracted.get("failed_text") is not None:
+                        st.download_button(
+                            label=f"⬇️ failed_urls.txt ({failed_n})",
+                            data=extracted["failed_text"] or "",
+                            file_name="failed_urls.txt",
+                            mime="text/plain",
+                            use_container_width=True,
                         )
 
-                        if extracted.get("csv_bytes"):
-                            csv_name = extracted.get("csv_name") or "vehicles.csv"
-                            st.download_button(
-                                label=f"⬇️ Download {csv_name}",
-                                data=extracted["csv_bytes"],
-                                file_name=csv_name,
-                                mime="text/csv",
-                                key=f"dl_csv_{art_id}",
-                            )
+                if extracted.get("csv_bytes"):
+                    try:
+                        df = pd.read_csv(
+                            io.BytesIO(extracted["csv_bytes"]),
+                            dtype=str,
+                            keep_default_na=False,
+                        )
+                        st.markdown(f"#### 📋 CSV Preview — {len(df)} rows")
+                        st.dataframe(df.head(20), use_container_width=True, height=380)
+                    except Exception as exc:
+                        st.warning(f"CSV preview error: {exc}")
 
-                            try:
-                                df = pd.read_csv(
-                                    io.BytesIO(extracted["csv_bytes"]),
-                                    dtype=str,
-                                    keep_default_na=False,
-                                )
-                                st.write(
-                                    f"**CSV Rows:** {len(df)} | **Columns:** {len(df.columns)}"
-                                )
-                                st.dataframe(
-                                    df.head(10),
-                                    use_container_width=True,
-                                )
-                            except Exception as exc:
-                                st.warning(f"CSV preview error: {exc}")
+                if extracted.get("log_text"):
+                    with st.expander("📜 run.log"):
+                        st.code(extracted["log_text"][-8000:])
 
-                        if extracted.get("images_zip_bytes"):
-                            img_name = (
-                                extracted.get("images_zip_name")
-                                or "vehicle_images.zip"
-                            )
-                            img_size_mb = len(extracted["images_zip_bytes"]) / (
-                                1024 * 1024
-                            )
-                            st.download_button(
-                                label=f"⬇️ Download {img_name} ({img_size_mb:.2f} MB)",
-                                data=extracted["images_zip_bytes"],
-                                file_name=img_name,
-                                mime="application/zip",
-                                key=f"dl_imgs_{art_id}",
-                            )
-                        else:
-                            st.info("Is artifact mein vehicle_images.zip nahi mila.")
+            if auto_refresh:
+                time.sleep(5)
+                st.rerun()
 
-                        if extracted.get("log_text"):
-                            with st.expander("📜 run.log", expanded=False):
-                                st.code(extracted["log_text"][-8000:])
+
+# ============================================================
+# FOOTER
+# ============================================================
+st.markdown(
+    """
+<div class="um-footer">
+  Designed and Developed by: <b>Muhammad Umair SEO</b> ·
+  <a href="mailto:umair@universalmotorsltd.com">umair@universalmotorsltd.com</a>
+</div>
+""",
+    unsafe_allow_html=True,
+)
