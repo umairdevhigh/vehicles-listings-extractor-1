@@ -1,13 +1,14 @@
 {
   "job_id": "99301db523c24b488e48ed5884109145",
   "total": 76,
-  "processed": 5,
-  "done": 1,
+  "processed": 6,
+  "done": 2,
   "sold": 0,
   "failed": 4,
-  "pending": 71,
+  "pending": 70,
   "done_urls": [
-    "https://www.jaftim.com/used-toyota/hilux/21700"
+    "https://www.jaftim.com/used-toyota/hilux/21700",
+    "https://www.jaftim.com/used-mitsubishi/outlander/35379"
   ],
   "sold_urls": [],
   "failed_urls": [
@@ -17,7 +18,6 @@
     "https://www.one2car.com/en/for-sale/mercedes-benz-glc300-e-4matic-amg-dynamic-bangkok-metropolitan-kanchanaphisek/19649465"
   ],
   "pending_urls": [
-    "https://www.jaftim.com/used-mitsubishi/outlander/35379",
     "https://www.jaftim.com/used-toyota/fortuner/14531",
     "https://www.jaftim.com/used-scania/r440/36481",
     "https://www.jaftim.com/used-land-rover/discovery-4/36517",
@@ -90,5 +90,5 @@
     "https://www.kaidee.com/listing/83818585"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T08:22:08Z"
+  "updated_at": "2026-12-31T08:22:15Z"
 }
