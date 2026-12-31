@@ -1,11 +1,11 @@
 {
   "job_id": "e3da6edb6c63423e809896820679b7b2",
   "total": 12,
-  "processed": 7,
+  "processed": 8,
   "done": 6,
   "sold": 0,
-  "failed": 1,
-  "pending": 5,
+  "failed": 2,
+  "pending": 4,
   "done_urls": [
     "https://www.beforward.jp/toyota/camroad/ce741656/id/16627695/",
     "https://www.beforward.jp/toyota/harrier-hybrid/cf960715/id/17816673/",
@@ -16,15 +16,15 @@
   ],
   "sold_urls": [],
   "failed_urls": [
-    "https://www.beforward.jp/bomag/bw-100adm-5/cg072232/id/17900463/"
+    "https://www.beforward.jp/bomag/bw-100adm-5/cg072232/id/17900463/",
+    "https://www.beforward.jp/kubota/kubota-others/cf899015/id/17750253/"
   ],
   "pending_urls": [
-    "https://www.beforward.jp/kubota/kubota-others/cf899015/id/17750253/",
     "https://www.beforward.jp/komatsu/komatsu-others/cd465772/id/15420956/",
     "https://www.beforward.jp/mitsubishi/rosa/cf940701/id/17812818/",
     "https://www.beforward.jp/toyota/coaster/cf893398/id/17752751/",
     "https://www.beforward.jp/hino/liesse-ii/cf928078/id/17810744/"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T06:44:23Z"
+  "updated_at": "2026-12-31T06:45:01Z"
 }
