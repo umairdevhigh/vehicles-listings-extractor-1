@@ -1,9 +1,12 @@
 import argparse
+import base64
 import json
 import logging
 import os
+import time
 import zipfile
 
+import requests
 from bs4 import BeautifulSoup
 
 from .constants import NOT_AVAILABLE
@@ -23,6 +26,10 @@ BAD_TITLE_MARKERS = (
     "attention required", "captcha", "not found", "forbidden", "error",
     "javascript is disabled", "enable javascript", "please enable", "blocked",
 )
+
+GH_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
+GH_REPO = os.getenv("GITHUB_REPO", "").strip()
+GH_BRANCH = os.getenv("GITHUB_BRANCH", "main").strip()
 
 
 def is_bad_title(title):
@@ -44,6 +51,57 @@ def setup_logging(output_dir):
     )
 
 
+# ============================================================
+# GitHub progress file helpers
+# ============================================================
+def _gh_headers():
+    return {
+        "Authorization": f"Bearer {GH_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def _gh_put_file(path, content_bytes, message):
+    if not (GH_TOKEN and GH_REPO):
+        return
+    try:
+        api = f"https://api.github.com/repos/{GH_REPO}/contents/{path}"
+        sha = None
+        r = requests.get(api, params={"ref": GH_BRANCH}, headers=_gh_headers(), timeout=20)
+        if r.status_code == 200:
+            sha = r.json().get("sha")
+        payload = {
+            "message": message,
+            "content": base64.b64encode(content_bytes).decode("ascii"),
+            "branch": GH_BRANCH,
+        }
+        if sha:
+            payload["sha"] = sha
+        pr = requests.put(api, headers=_gh_headers(), json=payload, timeout=30)
+        if pr.status_code not in (200, 201):
+            logging.warning("Progress push failed (%s): %s", pr.status_code, pr.text[:200])
+    except Exception as exc:
+        logging.warning("Progress push exception: %s", exc)
+
+
+def write_progress(progress_path, payload):
+    if not (GH_TOKEN and GH_REPO):
+        return
+    try:
+        data = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+        _gh_put_file(
+            progress_path,
+            data,
+            f"Progress: {payload.get('processed')}/{payload.get('total')}",
+        )
+    except Exception:
+        pass
+
+
+# ============================================================
+# Core processing
+# ============================================================
 def finalize_row(row, image_urls, config, output_dir):
     code = vehicle_code(row["source_url"])
     saved_urls, saved_files = process_vehicle_images(
@@ -157,6 +215,9 @@ def write_url_list(path, urls):
             f.write(u + "\n")
 
 
+# ============================================================
+# Main
+# ============================================================
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", required=True)
@@ -175,24 +236,85 @@ def main():
     output_dir = job.get("output_dir", "output")
     setup_logging(output_dir)
 
+    # Derive job_id for progress file
+    basename = os.path.basename(args.job)
+    job_id = basename.replace(".json", "")
+    if job_id.startswith("job_"):
+        job_id = job_id[4:]
+    progress_path = f"jobs/progress_{job_id}.json"
+
+    total = len(batch)
+    processed = 0
+    done_cnt = 0
+    sold_cnt = 0
+    failed_cnt = 0
+    done_urls_all = []
+    sold_urls_all = []
+    failed_urls_all = []
+    pending_urls = list(batch)
+
+    def push_progress(completed=False):
+        payload = {
+            "job_id": job_id,
+            "total": total,
+            "processed": processed,
+            "done": done_cnt,
+            "sold": sold_cnt,
+            "failed": failed_cnt,
+            "pending": max(0, total - processed),
+            "done_urls": done_urls_all,
+            "sold_urls": sold_urls_all,
+            "failed_urls": failed_urls_all,
+            "pending_urls": pending_urls if not completed else [],
+            "completed": completed,
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        write_progress(progress_path, payload)
+
     logging.info("Batch start=%s size=%s total_urls=%s", start, size, len(urls))
+
+    push_progress(False)
+    last_push = time.time()
 
     all_rows = []
     all_sold = []
     all_failed = []
     all_done = []
 
-    for url in batch:
+    for idx, url in enumerate(batch, 1):
+        rows, sold, failed, done = [], [], [], []
         try:
             polite_sleep(settings)
             rows, sold, failed, done = process_input_url(url, settings, output_dir)
-            all_rows.extend(rows)
-            all_sold.extend(sold)
-            all_failed.extend(failed)
-            all_done.extend(done)
         except Exception as exc:
             logging.exception("Input failed %s | %s", url, exc)
-            all_failed.append(url)
+            failed = [url]
+
+        all_rows.extend(rows)
+        all_sold.extend(sold)
+        all_failed.extend(failed)
+        all_done.extend(done)
+
+        processed += 1
+        if rows or done:
+            done_cnt += 1
+            done_urls_all.append(url)
+        elif sold:
+            sold_cnt += 1
+            sold_urls_all.extend(sold)
+        else:
+            failed_cnt += 1
+            failed_urls_all.extend(failed or [url])
+
+        pending_urls = batch[idx:]
+
+        if time.time() - last_push > 3 or idx == total:
+            push_progress(False)
+            last_push = time.time()
+
+    # Final progress update
+    pending_urls = []
+    push_progress(True)
 
     csv_path = os.path.join(output_dir, "vehicles.csv")
     write_csv(all_rows, csv_path)
