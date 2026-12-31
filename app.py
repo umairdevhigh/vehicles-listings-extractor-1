@@ -64,7 +64,7 @@ for k, v in {
 # ============================================================
 # CSS — Universal Motors branding
 # ============================================================
-st.markdown(
+seasonal_css = (
     """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
@@ -208,9 +208,8 @@ div[data-testid="stTextArea"] textarea { border-radius: 10px !important; }
   .um-progress-fill { transition: none !important; }
 }
 </style>
-""",
-    unsafe_allow_html=True,
-)
+    ).replace('${SEASON["accent"]}', SEASON["accent"]).replace('${SEASON["glow"]}', SEASON["glow"]).replace('${SEASON["glow2"]}', SEASON["glow2"]).replace('${SEASON["base"]}', SEASON["base"])
+st.markdown(seasonal_css, unsafe_allow_html=True)
 
 
 # ============================================================
