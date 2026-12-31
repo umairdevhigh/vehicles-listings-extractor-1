@@ -29,19 +29,6 @@ WORKFLOW_FILE = "scrape.yml"
 
 LOGO_URL = "https://www.universalmotorsltd.com/assets/images/logo-official.png"
 
-# Seasonal palette updates automatically from the calendar month (Northern Hemisphere).
-def get_seasonal_theme(month=None):
-    month = month or datetime.now().month
-    if month in (12, 1, 2):
-        return {"name": "Winter", "accent": "#83D8F2", "glow": "rgba(91, 190, 235, 0.20)", "glow2": "rgba(164, 190, 255, 0.15)", "base": "#F3FAFF"}
-    if month in (3, 4, 5):
-        return {"name": "Spring", "accent": "#8ADFC1", "glow": "rgba(116, 220, 183, 0.19)", "glow2": "rgba(190, 164, 255, 0.15)", "base": "#F5FCFA"}
-    if month in (6, 7, 8):
-        return {"name": "Summer", "accent": "#F7C66A", "glow": "rgba(255, 190, 92, 0.19)", "glow2": "rgba(90, 205, 224, 0.15)", "base": "#FFFBF4"}
-    return {"name": "Autumn", "accent": "#E9A16F", "glow": "rgba(229, 139, 83, 0.18)", "glow2": "rgba(176, 130, 190, 0.15)", "base": "#FCF8F5"}
-
-SEASON = get_seasonal_theme()
-
 st.set_page_config(
     page_title="Universal Motors · Vehicle Listing Extractor",
     page_icon="🚗",
@@ -64,7 +51,7 @@ for k, v in {
 # ============================================================
 # CSS — Universal Motors branding
 # ============================================================
-seasonal_css = (
+st.markdown(
     """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
@@ -78,65 +65,25 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
   --um-bg: #F5FCFF;
 }
 
-:root {
-  --season-accent: ${SEASON["accent"]};
-  --season-glow: ${SEASON["glow"]};
-  --season-glow-2: ${SEASON["glow2"]};
-  --season-base: ${SEASON["base"]};
-}
-
-.stApp {
-  background: var(--season-base);
-  position: relative;
-  isolation: isolate;
-}
-.stApp::before, .stApp::after {
-  content: ""; position: fixed; inset: -18%;
-  z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(ellipse at 12% 18%, var(--season-glow), transparent 38%),
-    radial-gradient(ellipse at 84% 28%, var(--season-glow-2), transparent 36%),
-    radial-gradient(ellipse at 54% 88%, var(--season-glow), transparent 40%);
-  animation: seasonal-drift 26s ease-in-out infinite alternate;
-  will-change: transform;
-}
-.stApp::after {
-  opacity: .55; filter: blur(26px);
-  animation-duration: 36s; animation-direction: alternate-reverse;
-}
-@keyframes seasonal-drift {
-  0% { transform: translate3d(-2%, -1%, 0) scale(1); }
-  50% { transform: translate3d(2%, 1.5%, 0) scale(1.05); }
-  100% { transform: translate3d(-1%, 2%, 0) scale(1.02); }
-}
+.stApp { background: var(--um-bg); }
 header[data-testid="stHeader"] { display: none; }
-.block-container { padding-top: 1.6rem; max-width: 1240px; position: relative; z-index: 1; }
+.block-container { padding-top: 1.6rem; max-width: 1240px; }
 
 .um-header {
   display: flex; align-items: center; gap: 18px;
   padding: 18px 24px; margin-bottom: 1.4rem;
-  background: linear-gradient(115deg, rgba(37,37,78,.97), rgba(48,58,103,.94));
+  background: var(--um-primary);
   border-radius: 16px;
-  border-left: 6px solid var(--season-accent);
-  box-shadow: 0 8px 28px rgba(37,37,78,0.19), 0 0 26px var(--season-glow);
+  border-left: 6px solid var(--um-gold);
+  box-shadow: 0 4px 18px rgba(37,37,78,0.25);
   color: #ffffff;
-  position: relative; overflow: hidden;
 }
-.um-header::after {
-  content: ""; position: absolute; width: 260px; height: 260px;
-  right: -90px; top: -150px; border-radius: 50%;
-  border: 1px solid rgba(255,255,255,.10);
-  box-shadow: 0 0 0 22px rgba(255,255,255,.025), 0 0 0 46px rgba(255,255,255,.02);
-  pointer-events: none;
-}
-.um-logo { height: 68px; width: auto; max-width: 220px; object-fit: contain; position: relative; z-index: 1; }
-.um-title { position: relative; z-index: 1; }
+.um-logo { height: 68px; width: auto; max-width: 220px; object-fit: contain; }
 .um-title h1 {
   color: #ffffff; font-size: 1.75rem;
   font-weight: 800; margin: 0; letter-spacing: -0.02em;
 }
 .um-title p { color: rgba(255,255,255,0.78); margin: 4px 0 0; font-size: 0.9rem; }
-.um-season { display: inline-flex; align-items: center; gap: 7px; margin-top: 9px; padding: 4px 10px; border: 1px solid rgba(255,255,255,.18); border-radius: 99px; color: var(--season-accent); background: rgba(255,255,255,.07); font-size: .68rem; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; }
 
 div.stButton > button {
   border-radius: 10px; font-weight: 600;
@@ -202,15 +149,10 @@ div.stButton > button[kind="primary"]:hover {
 
 .stExpander { border: 1px solid #e6edf2 !important; border-radius: 12px !important; }
 div[data-testid="stTextArea"] textarea { border-radius: 10px !important; }
-
-@media (prefers-reduced-motion: reduce) {
-  .stApp::before, .stApp::after { animation: none !important; }
-  .um-progress-fill { transition: none !important; }
-}
 </style>
-    """
-).replace('${SEASON["accent"]}', SEASON["accent"]).replace('${SEASON["glow"]}', SEASON["glow"]).replace('${SEASON["glow2"]}', SEASON["glow2"]).replace('${SEASON["base"]}', SEASON["base"])
-st.markdown(seasonal_css, unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
 # ============================================================
@@ -223,7 +165,6 @@ st.markdown(
   <div class="um-title">
     <h1>Vehicle Listing Extractor</h1>
     <p>Universal Motors Ltd · Bulk vehicle data &amp; image export</p>
-    <span class="um-season">✦ {SEASON["name"]} ambience</span>
   </div>
 </div>
 """,
