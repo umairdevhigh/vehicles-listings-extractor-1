@@ -208,7 +208,8 @@ div[data-testid="stTextArea"] textarea { border-radius: 10px !important; }
   .um-progress-fill { transition: none !important; }
 }
 </style>
-    ).replace('${SEASON["accent"]}', SEASON["accent"]).replace('${SEASON["glow"]}', SEASON["glow"]).replace('${SEASON["glow2"]}', SEASON["glow2"]).replace('${SEASON["base"]}', SEASON["base"])
+    """
+).replace('${SEASON["accent"]}', SEASON["accent"]).replace('${SEASON["glow"]}', SEASON["glow"]).replace('${SEASON["glow2"]}', SEASON["glow2"]).replace('${SEASON["base"]}', SEASON["base"])
 st.markdown(seasonal_css, unsafe_allow_html=True)
 
 
@@ -222,7 +223,7 @@ st.markdown(
   <div class="um-title">
     <h1>Vehicle Listing Extractor</h1>
     <p>Universal Motors Ltd · Bulk vehicle data &amp; image export</p>
-    <span class="um-season">✦ ${SEASON["name"]} ambience</span>
+    <span class="um-season">✦ {SEASON["name"]} ambience</span>
   </div>
 </div>
 """,
