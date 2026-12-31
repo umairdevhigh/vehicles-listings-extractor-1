@@ -40,6 +40,7 @@ for k, v in {
     "submit_time": 0.0,
     "run_id": None,
     "job_file": "",
+    "job_id": "",
     "artifact_cache": {},
     "total_input_urls": 0,
 }.items():
@@ -68,20 +69,22 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 header[data-testid="stHeader"] { display: none; }
 .block-container { padding-top: 1.6rem; max-width: 1240px; }
 
-/* Header */
+/* Header (dark primary with white text) */
 .um-header {
   display: flex; align-items: center; gap: 18px;
-  padding: 18px 22px; margin-bottom: 1.4rem;
-  background: #ffffff; border-radius: 16px;
-  border: 1px solid #e6edf2;
-  box-shadow: 0 2px 12px rgba(37,37,78,0.05);
+  padding: 18px 24px; margin-bottom: 1.4rem;
+  background: var(--um-primary);
+  border-radius: 16px;
+  border-left: 6px solid var(--um-gold);
+  box-shadow: 0 4px 18px rgba(37,37,78,0.25);
+  color: #ffffff;
 }
 .um-logo { height: 58px; width: auto; }
 .um-title h1 {
-  color: var(--um-primary); font-size: 1.75rem;
+  color: #ffffff; font-size: 1.75rem;
   font-weight: 800; margin: 0; letter-spacing: -0.02em;
 }
-.um-title p { color: #5a5a7a; margin: 4px 0 0; font-size: 0.9rem; }
+.um-title p { color: rgba(255,255,255,0.78); margin: 4px 0 0; font-size: 0.9rem; }
 
 /* Buttons */
 div.stButton > button {
@@ -242,7 +245,7 @@ def find_run_for_submission():
         created = parse_github_time(run.get("created_at"))
         if created >= since:
             return run, None
-    return None, "Run abhi queue mein hai, thoda wait karke Refresh dabao."
+    return None, "Run is still queued. Please wait a moment and refresh."
 
 
 def get_run_by_id(run_id):
@@ -324,16 +327,52 @@ def count_lines(text):
     return len([ln for ln in text.splitlines() if ln.strip()])
 
 
+def get_progress(job_id):
+    if not job_id or not GITHUB_REPO:
+        return None
+    url = (
+        f"https://raw.githubusercontent.com/{GITHUB_REPO}/{GITHUB_BRANCH}/"
+        f"jobs/progress_{job_id}.json?t={int(time.time())}"
+    )
+    try:
+        r = requests.get(url, timeout=15)
+        if r.status_code == 200:
+            return r.json()
+    except Exception:
+        pass
+    return None
+
+
+def render_stats(total, done, pending, sold, failed, pct):
+    st.markdown(
+        f"""
+<div class="um-progress-wrap">
+  <div class="um-progress-label"><span>Extraction progress</span><span>{pct}%</span></div>
+  <div class="um-progress-track"><div class="um-progress-fill" style="width:{pct}%"></div></div>
+</div>
+<div class="um-stats">
+  <div class="um-stat"><div class="label">Total URLs</div><div class="value">{total}</div></div>
+  <div class="um-stat done"><div class="label">Done</div><div class="value">{done}</div></div>
+  <div class="um-stat pending"><div class="label">Pending</div><div class="value">{pending}</div></div>
+  <div class="um-stat sold"><div class="label">Sold</div><div class="value">{sold}</div></div>
+  <div class="um-stat failed"><div class="label">Failed / Blocked</div><div class="value">{failed}</div></div>
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+
+
 # ============================================================
 # INPUT FORM
 # ============================================================
 st.markdown("#### 📥 Input URLs")
 urls_text = st.text_area(
-    "Vehicle / category URLs (one per line)",
+    "URLs",
     height=160,
-    placeholder="https://www.kaidee.com/listing/83818501\nhttps://www.beforward.jp/...",
+    placeholder="Paste URLs here — one URL per line",
     label_visibility="collapsed",
 )
+st.caption("One URL per line. Category pages are expanded automatically.")
 
 c1, c2, c3, c4 = st.columns([1, 1, 1, 1])
 with c1:
@@ -376,7 +415,7 @@ submit = st.button("🚀 Start Extraction", type="primary", use_container_width=
 if submit:
     urls = [ln.strip() for ln in urls_text.splitlines() if ln.strip().startswith("http")]
     if not urls:
-        st.error("Valid URL nahi mila.")
+        st.error("No valid URLs found.")
     elif not GITHUB_TOKEN or not GITHUB_REPO:
         st.error("GITHUB_TOKEN / GITHUB_REPO secrets missing.")
     else:
@@ -410,13 +449,15 @@ if submit:
                 "batch_size": int(batch_size),
                 "settings": settings,
             }
-            job_file = f"jobs/job_{uuid.uuid4().hex}.json"
+            job_id = uuid.uuid4().hex
+            job_file = f"jobs/job_{job_id}.json"
             gh_put_file(job_file, json.dumps(job, indent=2), "Create vehicle scrape job")
 
             st.session_state["submit_time"] = time.time()
             st.session_state["job_submitted"] = True
             st.session_state["run_id"] = None
             st.session_state["job_file"] = job_file
+            st.session_state["job_id"] = job_id
             st.session_state["artifact_cache"] = {}
             st.session_state["total_input_urls"] = len(urls)
 
@@ -443,6 +484,7 @@ if st.session_state.get("job_submitted"):
         if st.button("🧹 Clear", use_container_width=True):
             st.session_state["job_submitted"] = False
             st.session_state["run_id"] = None
+            st.session_state["job_id"] = ""
             st.session_state["artifact_cache"] = {}
             st.rerun()
 
@@ -456,21 +498,14 @@ if st.session_state.get("job_submitted"):
             st.session_state["run_id"] = run["id"]
 
     total = st.session_state.get("total_input_urls", 0)
+    job_id = st.session_state.get("job_id", "")
 
     if err and not run:
         st.info(err)
-        st.markdown(
-            f"""
-<div class="um-stats">
-  <div class="um-stat"><div class="label">Total URLs</div><div class="value">{total}</div></div>
-  <div class="um-stat done"><div class="label">Done</div><div class="value">—</div></div>
-  <div class="um-stat pending"><div class="label">Pending</div><div class="value">{total}</div></div>
-  <div class="um-stat sold"><div class="label">Sold</div><div class="value">—</div></div>
-  <div class="um-stat failed"><div class="label">Failed</div><div class="value">—</div></div>
-</div>
-""",
-            unsafe_allow_html=True,
-        )
+        render_stats(total, 0, total, 0, 0, 0)
+        if auto_refresh:
+            time.sleep(5)
+            st.rerun()
     elif run:
         run_id = run.get("id")
         status = run.get("status")
@@ -485,22 +520,23 @@ if st.session_state.get("job_submitted"):
             st.markdown(f"[🔗 Open Full GitHub Actions Logs]({html_url})")
 
         if status != "completed":
-            st.markdown(
-                f"""
-<div class="um-progress-wrap">
-  <div class="um-progress-label"><span>Extraction in progress…</span><span>Queued</span></div>
-  <div class="um-progress-track"><div class="um-progress-fill" style="width:8%"></div></div>
-</div>
-<div class="um-stats">
-  <div class="um-stat"><div class="label">Total URLs</div><div class="value">{total}</div></div>
-  <div class="um-stat done"><div class="label">Done</div><div class="value">—</div></div>
-  <div class="um-stat pending"><div class="label">Pending</div><div class="value">{total}</div></div>
-  <div class="um-stat sold"><div class="label">Sold</div><div class="value">—</div></div>
-  <div class="um-stat failed"><div class="label">Failed</div><div class="value">—</div></div>
-</div>
-""",
-                unsafe_allow_html=True,
-            )
+            progress = get_progress(job_id)
+            if progress:
+                p_total = int(progress.get("total", total))
+                p_done = int(progress.get("done", 0))
+                p_sold = int(progress.get("sold", 0))
+                p_failed = int(progress.get("failed", 0))
+                p_pending = int(progress.get("pending", max(0, p_total - p_done - p_sold - p_failed)))
+                p_processed = p_done + p_sold + p_failed
+                pct = 0 if p_total == 0 else min(100, int(round(p_processed * 100.0 / p_total)))
+                render_stats(p_total, p_done, p_pending, p_sold, p_failed, pct)
+                updated = progress.get("updated_at", "")
+                if updated:
+                    st.caption(f"Last update: {updated}")
+            else:
+                render_stats(total, 0, total, 0, 0, 0)
+                st.caption("Waiting for progress data...")
+
             if auto_refresh:
                 time.sleep(5)
                 st.rerun()
@@ -514,7 +550,7 @@ if st.session_state.get("job_submitted"):
             if art_err:
                 st.error(art_err)
             elif not artifacts:
-                st.info("Koi artifact nahi mila.")
+                st.info("No artifact found.")
             else:
                 for art in artifacts:
                     art_id = art["id"]
@@ -522,7 +558,7 @@ if st.session_state.get("job_submitted"):
                     cache_key = f"artifact_{art_id}"
                     if cache_key not in st.session_state["artifact_cache"]:
                         if refresh_now or conclusion == "success":
-                            with st.spinner("Artifact download ho raha hai..."):
+                            with st.spinner("Downloading artifact..."):
                                 try:
                                     raw_zip = download_artifact_zip(art_id)
                                     extracted = extract_artifact_outputs(raw_zip)
@@ -544,33 +580,18 @@ if st.session_state.get("job_submitted"):
                 sold_n = count_lines(extracted.get("sold_text"))
                 failed_n = count_lines(extracted.get("failed_text"))
                 processed = done_n + sold_n + failed_n
-                pending_n = max(0, total - processed)
-                pct = 100.0 if total == 0 else min(100.0, round(processed * 100.0 / total))
+                pending_n = max(0, total - processed) if total else 0
+                pct = 100
             else:
                 pending_n = total
                 pct = 0
 
-            st.markdown(
-                f"""
-<div class="um-progress-wrap">
-  <div class="um-progress-label"><span>Extraction progress</span><span>{pct}%</span></div>
-  <div class="um-progress-track"><div class="um-progress-fill" style="width:{pct}%"></div></div>
-</div>
-<div class="um-stats">
-  <div class="um-stat"><div class="label">Total URLs</div><div class="value">{total}</div></div>
-  <div class="um-stat done"><div class="label">Done</div><div class="value">{done_n}</div></div>
-  <div class="um-stat pending"><div class="label">Pending</div><div class="value">{pending_n}</div></div>
-  <div class="um-stat sold"><div class="label">Sold</div><div class="value">{sold_n}</div></div>
-  <div class="um-stat failed"><div class="label">Failed</div><div class="value">{failed_n}</div></div>
-</div>
-""",
-                unsafe_allow_html=True,
-            )
+            render_stats(total, done_n, pending_n, sold_n, failed_n, pct)
 
             if conclusion == "success":
-                st.success("✅ Job mukammal ho gaya!")
+                st.success("Job completed successfully!")
             elif conclusion:
-                st.error(f"❌ Job fail hua: {conclusion}")
+                st.error(f"Job failed: {conclusion}")
 
             if cached and extracted:
                 art_name = cached["name"]
@@ -643,10 +664,6 @@ if st.session_state.get("job_submitted"):
                 if extracted.get("log_text"):
                     with st.expander("📜 run.log"):
                         st.code(extracted["log_text"][-8000:])
-
-            if auto_refresh:
-                time.sleep(5)
-                st.rerun()
 
 
 # ============================================================
