@@ -1,11 +1,11 @@
 {
   "job_id": "99301db523c24b488e48ed5884109145",
   "total": 76,
-  "processed": 55,
+  "processed": 56,
   "done": 41,
   "sold": 3,
-  "failed": 11,
-  "pending": 21,
+  "failed": 12,
+  "pending": 20,
   "done_urls": [
     "https://www.jaftim.com/used-toyota/hilux/21700",
     "https://www.jaftim.com/used-mitsubishi/outlander/35379",
@@ -65,10 +65,10 @@
     "https://www.beforward.jp/kubota/kubota-others/cf899015/id/17750253/",
     "https://www.beforward.jp/komatsu/komatsu-others/cd465772/id/15420956/",
     "https://www.beforward.jp/mitsubishi/rosa/cf940701/id/17812818/",
-    "https://www.beforward.jp/toyota/coaster/cf893398/id/17752751/"
+    "https://www.beforward.jp/toyota/coaster/cf893398/id/17752751/",
+    "https://www.beforward.jp/hino/liesse-ii/cf928078/id/17810744/"
   ],
   "pending_urls": [
-    "https://www.beforward.jp/hino/liesse-ii/cf928078/id/17810744/",
     "https://www.kaidee.com/listing/83818501",
     "https://www.kaidee.com/listing/83818503",
     "https://www.kaidee.com/listing/83818505",
@@ -91,5 +91,5 @@
     "https://www.kaidee.com/listing/83818585"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T08:42:35Z"
+  "updated_at": "2026-12-31T08:43:09Z"
 }
