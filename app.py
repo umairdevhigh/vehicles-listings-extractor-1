@@ -78,7 +78,7 @@ header[data-testid="stHeader"] { display: none; }
   box-shadow: 0 4px 18px rgba(37,37,78,0.25);
   color: #ffffff;
 }
-.um-logo { height: 58px; width: auto; }
+.um-logo { height: 68px; width: auto; max-width: 220px; object-fit: contain; }
 .um-title h1 {
   color: #ffffff; font-size: 1.75rem;
   font-weight: 800; margin: 0; letter-spacing: -0.02em;
