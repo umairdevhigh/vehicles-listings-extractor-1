@@ -1,18 +1,18 @@
 {
   "job_id": "e3da6edb6c63423e809896820679b7b2",
   "total": 12,
-  "processed": 1,
-  "done": 1,
+  "processed": 2,
+  "done": 2,
   "sold": 0,
   "failed": 0,
-  "pending": 11,
+  "pending": 10,
   "done_urls": [
-    "https://www.beforward.jp/toyota/camroad/ce741656/id/16627695/"
+    "https://www.beforward.jp/toyota/camroad/ce741656/id/16627695/",
+    "https://www.beforward.jp/toyota/harrier-hybrid/cf960715/id/17816673/"
   ],
   "sold_urls": [],
   "failed_urls": [],
   "pending_urls": [
-    "https://www.beforward.jp/toyota/harrier-hybrid/cf960715/id/17816673/",
     "https://www.beforward.jp/toyota/auris/cf893594/id/17754639/",
     "https://www.beforward.jp/nissan/leaf/cf903669/id/17762493/",
     "https://www.beforward.jp/nissan/civilian-bus/cf940705/id/17813077/",
@@ -25,5 +25,5 @@
     "https://www.beforward.jp/hino/liesse-ii/cf928078/id/17810744/"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T06:41:26Z"
+  "updated_at": "2026-12-31T06:41:54Z"
 }
