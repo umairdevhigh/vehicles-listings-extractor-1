@@ -862,7 +862,7 @@ def parse_beforward(soup, url):
             label = clean_text(cells[pos].get_text(" ", strip=True)).lower().rstrip(":").strip()
             value = clean_text(cells[pos + 1].get_text(" ", strip=True))
             if label and value and value not in ("-", "—", "–"):
-                low.setdefault(label, value)
+                low[label] = value
     stock_id_raw = low.get("ref no") or None
     if not _is_valid_stock_id(stock_id_raw):
         stock_id_raw = None
@@ -883,8 +883,9 @@ def parse_beforward(soup, url):
         yr = extract_year(low["year"])
         if yr:
             specs["year"] = yr
-    if not specs.get("year") and low.get("registration year"):
-        yr = extract_year(low["registration year"])
+    registration_value = low.get("registration year") or low.get("registration year/month")
+    if not specs.get("year") and registration_value:
+        yr = extract_year(registration_value)
         if yr:
             specs["year"] = yr
     if low.get("mileage"):
@@ -942,8 +943,9 @@ def parse_beforward(soup, url):
         ch_clean = clean_text(ch).strip(" :#")
         if ch_clean and ch_clean.lower() not in ("no", "no.", "#", "-", ":", "n/a"):
             specs["chassis_number"] = ch_clean
-    if not specs.get("transmission") and low.get("transmission"):
-        t = _map_trans(low["transmission"])
+    trans_value = low.get("transmission") or low.get("transmiss.")
+    if not specs.get("transmission") and trans_value:
+        t = _map_trans(trans_value)
         if t != NOT_AVAILABLE:
             specs["transmission"] = t
     if not specs.get("body_type") and (low.get("vehicleclass") or low.get("body type")):
@@ -1434,10 +1436,23 @@ def parse_one2car(soup, url):
                 specs["steering"] = _map_steering(value)
             elif ll in ("color", "colour", "exterior color") and "colour" not in specs:
                 specs["colour"] = _clean_colour(value)
-            elif ll == "length (mm)" and "body_length" not in specs:
+            elif ll in ("length (mm)", "width (mm)", "height (mm)", "wheelbase (mm)"):
                 vlen = clean_number(value)
                 if vlen:
-                    specs["body_length"] = clean_number(float(vlen) / 1000.0)
+                    key = {"length (mm)": "body_length", "width (mm)": "width", "height (mm)": "height", "wheelbase (mm)": "wheelbase"}[ll]
+                    specs.setdefault(key, clean_number(float(vlen) / 1000.0))
+            elif ll in ("power", "maximum power", "horsepower"):
+                specs["horsepower"] = clean_number(value)
+            elif ll in ("maximum torque", "torque"):
+                specs["torque"] = clean_text(value)
+            elif ll in ("kerb weight", "curb weight"):
+                specs["curb_weight_kg"] = clean_number(value)
+            elif ll in ("fuel tank capacity", "fuel tank"):
+                specs["fuel_tank_l"] = clean_number(value)
+            elif ll in ("gears", "number of gears"):
+                specs["gear_count"] = clean_number(value)
+            elif ll in ("gear type", "gearbox"):
+                specs["gear_type"] = clean_text(value)
             elif ll == "mileage" and "mileage_km" not in specs:
                 mv = normalize_mileage(value)
                 if mv:
@@ -1998,6 +2013,21 @@ def parse_kaidee(soup, url):
         if m:
             row["source_stock_id"] = m.group(1)
 
+    # Keep structured listing values, but make description disagreements visible.
+    quality_notes = []
+    desc_mileage = re.search(r"\bMileage\.?\s*:\s*([\d,]+)\s*KM\b", desc_raw, re.I)
+    if desc_mileage and specs.get("mileage_km"):
+        described = clean_number(desc_mileage.group(1))
+        if described and str(described) != str(specs["mileage_km"]):
+            quality_notes.append("Mileage conflict: structured=" + str(specs["mileage_km"]) + " km; description=" + str(described) + " km")
+    desc_price = re.search(r"[฿$]\s*([\d,]+)", desc_raw)
+    if desc_price and row.get("fob_price") not in (None, NOT_AVAILABLE):
+        described = clean_number(desc_price.group(1))
+        if described and str(described) != str(row["fob_price"]):
+            quality_notes.append("Price conflict: structured=" + str(row["fob_price"]) + "; description=" + str(described))
+    if quality_notes:
+        row["data_quality_notes"] = " | ".join(quality_notes)
+
     # Features from description
     feats = _extract_kaidee_features(desc_raw)
     if feats:
@@ -2075,7 +2105,7 @@ def parse_generic(soup, url):
             specs["engine_code"] = clean_text(v)
         elif k == "transmission" and "transmission" not in specs:
             specs["transmission"] = _map_trans(v)
-        elif k == "fuel" and "fuel" not in specs:
+        elif k in ("fuel", "fuel type") and "fuel" not in specs:
             f = _map_fuel(v)
             if f != NOT_AVAILABLE:
                 specs["fuel"] = f
