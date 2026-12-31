@@ -55,7 +55,7 @@ def _na_if_empty(val):
     val = clean_text(val)
     if not val or val.lower() in (
         "-", "—", "–", "n/a", "na", "ask", "null", "none", "not available",
-        "unknown", "n/a/na", "not specified", "#", ":", "no", "no.", "0",
+        "unknown", "n/a/na", "not specified", "#", ":", "no", "no.",
     ):
         return NOT_AVAILABLE
     return val
@@ -93,7 +93,7 @@ def _text_to_html(text):
 def _extract_operating_hours(text, is_machinery=False):
     if not text:
         return None
-    m = re.search(r"\bHours\s*[:\-]?\s*([\d,]+)", str(text), re.I)
+    m = re.search(r"\b(?:Hour\s*Meter|Operating\s*Hours?|Hours?)\s*[:\-]?\s*([\d,]+)", str(text), re.I)
     if m:
         return clean_number(m.group(1))
     m = re.search(r"([\d,]+)\s*(?:hrs?|hours?)\b", str(text), re.I)
@@ -850,10 +850,19 @@ def parse_beforward(soup, url):
         "Engine", "Fuel", "Drive", "Steering",
         "Ext. Color", "Ext.Color", "Color", "Seats", "Doors",
         "Dimension", "M3", "Location", "Sub Ref No.", "Sub Ref No",
-        "VehicleClass", "Body Type", "Weight",
+        "VehicleClass", "Body Type", "Weight", "Engine Size", "Engine Code",
+        "Version/Class", "Transmiss.", "Max.Cap",
     ]
     pairs = parse_lines_pairs(specs_lines, labels)
     low = {k.lower().rstrip(".").strip(): v for k, v in pairs.items()}
+    # BE FORWARD detail rows commonly contain two label/value pairs per row.
+    for tr in clean_visible_soup(soup).find_all("tr"):
+        cells = tr.find_all(["th", "td"])
+        for pos in range(0, len(cells) - 1, 2):
+            label = clean_text(cells[pos].get_text(" ", strip=True)).lower().rstrip(":").strip()
+            value = clean_text(cells[pos + 1].get_text(" ", strip=True))
+            if label and value and value not in ("-", "—", "–"):
+                low.setdefault(label, value)
     stock_id_raw = low.get("ref no") or None
     if not _is_valid_stock_id(stock_id_raw):
         stock_id_raw = None
@@ -879,11 +888,20 @@ def parse_beforward(soup, url):
         if yr:
             specs["year"] = yr
     if low.get("mileage"):
-        mv = normalize_mileage(low["mileage"])
-        if mv:
-            specs["mileage_km"] = mv
-    if low.get("engine"):
-        specs["engine_size_cc"] = normalize_cc(low["engine"])
+        if re.search(r"\b(?:hrs?|hours?)\b", low["mileage"], re.I):
+            hours = _extract_operating_hours(low["mileage"], is_machinery=True)
+            if hours is not None: specs["operating_hours"] = hours
+        else:
+            mv = normalize_mileage(low["mileage"])
+            if mv is not None: specs["mileage_km"] = mv
+    if low.get("engine") or low.get("engine size"):
+        specs["engine_size_cc"] = normalize_cc(low.get("engine") or low.get("engine size"))
+    if low.get("engine code"):
+        specs["engine_code"] = clean_text(low["engine code"])
+    if low.get("version/class"):
+        specs["grade"] = clean_text(low["version/class"])
+    if low.get("weight"):
+        specs["curb_weight_kg"] = clean_number(low["weight"])
     if not specs.get("fuel") and low.get("fuel"):
         f = _map_fuel(low["fuel"])
         if f != NOT_AVAILABLE:
@@ -905,13 +923,16 @@ def parse_beforward(soup, url):
     if low.get("doors"):
         specs["doors"] = clean_number(low["doors"])
     if low.get("dimension"):
-        ml = re.search(r"(\d+(?:\.\d+)?)", low["dimension"])
-        if ml:
-            specs["body_length"] = clean_number(ml.group(1))
+        specs["dimension"] = clean_text(low["dimension"])
+        dims = re.findall(r"\d+(?:\.\d+)?", low["dimension"])
+        if dims:
+            specs["body_length"] = dims[0]
+            if len(dims) > 1: specs["width"] = dims[1]
+            if len(dims) > 2: specs["height"] = dims[2]
     if low.get("m3"):
         m3v = clean_number(low["m3"])
         if m3v:
-            specs["dimension"] = m3v
+            specs["volume_m3"] = m3v
     if low.get("model code"):
         mc = clean_text(low["model code"])
         if mc not in ("-", ""):
@@ -1035,6 +1056,15 @@ def parse_japan_partner(soup, url):
     text_all = visible_text(soup)
     row = {"specs": {}}
     specs = row["specs"]
+    product = find_vehicle_jsonld(soup)
+    jf = jsonld_fields(product)
+    for key in ("title", "make", "model"):
+        if jf.get(key): row[key] = jf[key]
+    for key in ("year", "mileage_km", "engine_size_cc", "engine_number", "transmission", "fuel", "drivetrain", "steering", "body_type", "colour", "seats", "doors", "chassis_number"):
+        if jf.get(key): specs[key] = jf[key]
+    if jf.get("fob_price"):
+        row["fob_price"] = jf["fob_price"]
+        row["currency"] = jf.get("currency") or "USD"
     header = text_all.split("GENERAL CHARACTERISTICS")[0] if "GENERAL CHARACTERISTICS" in text_all else text_all[:4000]
     h1 = soup.find("h1")
     h1_text = clean_text(h1.get_text(" ", strip=True)) if h1 else ""
@@ -1074,7 +1104,7 @@ def parse_japan_partner(soup, url):
     labels = [
         "First registration", "Manufacture date", "Engine type", "Transmission",
         "Fuel", "Capacity", "Color", "Chassis No", "Type", "Displacement",
-        "Turbo", "Drive", "Steering Wheel", "Mileage", "Vehicle Type", "Grade",
+        "Turbo", "Drive", "Steering Wheel", "Mileage", "Vehicle Type", "Grade", "Dispalcement",
     ]
     pairs = parse_lines_pairs(block_lines, labels)
     low = {k.lower(): v for k, v in pairs.items()}
@@ -1110,30 +1140,31 @@ def parse_japan_partner(soup, url):
         ch = clean_text(low["chassis no"]).strip(" :#")
         if "*" not in ch and ch not in ("", "-"):
             specs["chassis_number"] = ch
-    if low.get("displacement"):
-        disp = clean_number(low["displacement"])
+    displacement_value = low.get("displacement") or low.get("dispalcement")
+    if displacement_value:
+        disp = normalize_cc(displacement_value)
         if disp and int(float(disp)) > 0:
-            specs["engine_size_cc"] = str(int(float(disp)))
+            specs["engine_size_cc"] = disp
     if low.get("drive"):
         specs["drivetrain"] = _map_drive(low["drive"])
     if low.get("steering wheel"):
         specs["steering"] = _map_steering(low["steering wheel"])
     if low.get("mileage"):
         mv = clean_text(low["mileage"])
-        mm = re.search(r"([\d,]+)\s*km", mv, re.I)
-        if mm:
-            specs["mileage_km"] = clean_number(mm.group(1))
-        elif re.match(r"^[\d,]+$", mv):
-            specs["mileage_km"] = clean_number(mv)
-        else:
-            mm2 = re.search(r"([\d,]+)", mv)
-            if mm2 and "mile" not in mv.lower():
-                specs["mileage_km"] = clean_number(mm2.group(1))
         hours = _extract_operating_hours(mv, is_machinery=True)
-        if hours:
+        if hours is not None:
             specs["operating_hours"] = hours
-            if "mileage_km" not in specs:
-                specs["mileage_km"] = hours
+            specs.pop("mileage_km", None)
+        else:
+            mm = re.search(r"([\d,]+)\s*km", mv, re.I)
+            if mm:
+                specs["mileage_km"] = clean_number(mm.group(1))
+            elif re.match(r"^[\d,]+$", mv):
+                specs["mileage_km"] = clean_number(mv)
+            else:
+                mm2 = re.search(r"([\d,]+)", mv)
+                if mm2 and "mile" not in mv.lower():
+                    specs["mileage_km"] = clean_number(mm2.group(1))
     if low.get("vehicle type"):
         vt = clean_text(low["vehicle type"])
         specs["body_type"] = vt.title() if vt.islower() else vt
@@ -1484,6 +1515,39 @@ def parse_one2car(soup, url):
 def parse_guazi(soup, url):
     row = parse_generic(soup, url)
     specs = row.setdefault("specs", {})
+    # Guazi exposes its complete key specification grid as label/value spans.
+    for item in soup.select("[class*='itemText']"):
+        label_node = item.select_one("[class*='label']")
+        value_node = item.select_one("[class*='valueText']") or item.select_one("[class*='value']")
+        if not label_node or not value_node: continue
+        label = clean_text(label_node.get_text(" ", strip=True)).lower()
+        value = clean_text(value_node.get_text(" ", strip=True))
+        if not value or value in ("-", "—", "–"): continue
+        if label == "item no" and row.get("source_stock_id") in (None, "", NOT_AVAILABLE): row["source_stock_id"] = value
+        elif label == "vin" and "*" not in value: specs["chassis_number"] = value
+        elif label == "mfg. date": specs["manufacture_date"] = value
+        elif label == "1st reg. date": specs["first_registration_date"] = value
+        elif label == "model year": specs["year"] = extract_year(value) or value
+        elif label.startswith("mileage"): specs["mileage_km"] = normalize_mileage(value)
+        elif label == "fuel type": specs["fuel"] = _map_fuel(value)
+        elif label == "transmission": specs["transmission"] = _map_trans(value)
+        elif label == "engine": specs["engine_size_cc"] = normalize_cc(value)
+        elif label.startswith("horsepower"): specs["horsepower"] = clean_number(value)
+        elif label in ("drive train", "drivetrain"): specs["drivetrain"] = _map_drive(value)
+        elif label == "body style": specs["body_type"] = clean_text(value)
+        elif label == "seats": specs["seats"] = clean_number(value)
+        elif label == "doors": specs["doors"] = clean_number(value)
+        elif label == "exterior color": specs["colour"] = _clean_colour(value)
+        elif label.startswith("dimension"):
+            specs["dimension"] = value
+            dims = re.findall(r"\d+(?:\.\d+)?", value)
+            if dims:
+                specs["body_length"] = str(round(float(dims[0]) / 1000, 3))
+                if len(dims) > 1: specs["width"] = str(round(float(dims[1]) / 1000, 3))
+                if len(dims) > 2: specs["height"] = str(round(float(dims[2]) / 1000, 3))
+        elif label == "curb weight (kg)": specs["curb_weight_kg"] = clean_number(value)
+        elif label == "steering": specs["steering"] = _map_steering(value)
+        elif label == "location": row["location"] = value
     path = urlparse(url).path
     slug = path.rsplit("/", 1)[-1]
     slug = re.sub(r"\.html$", "", slug, flags=re.I)
@@ -2005,8 +2069,10 @@ def parse_generic(soup, url):
                 specs["year"] = yr
         elif k == "mileage" and "mileage_km" not in specs:
             specs["mileage_km"] = normalize_mileage(v)
-        elif k in ("engine", "engine size", "displacement") and "engine_size_cc" not in specs:
+        elif k in ("engine", "engine size", "displacement", "cc") and "engine_size_cc" not in specs:
             specs["engine_size_cc"] = normalize_cc(v)
+        elif k in ("engine code", "engine type") and "engine_code" not in specs:
+            specs["engine_code"] = clean_text(v)
         elif k == "transmission" and "transmission" not in specs:
             specs["transmission"] = _map_trans(v)
         elif k == "fuel" and "fuel" not in specs:
@@ -2037,8 +2103,15 @@ def parse_generic(soup, url):
                 specs["chassis_number"] = ch
         elif k in ("dimension", "dimensions") and "dimension" not in specs:
             specs["dimension"] = clean_text(v)
-        elif k == "m3" and "dimension" not in specs:
-            specs["dimension"] = clean_number(v)
+            dims = re.findall(r"\d+(?:\.\d+)?", v)
+            if dims:
+                specs.setdefault("body_length", dims[0])
+                if len(dims) > 1: specs.setdefault("width", dims[1])
+                if len(dims) > 2: specs.setdefault("height", dims[2])
+        elif k == "m3" and "volume_m3" not in specs:
+            specs["volume_m3"] = clean_number(v)
+        elif k in ("weight", "curb weight") and "curb_weight_kg" not in specs:
+            specs["curb_weight_kg"] = clean_number(v)
         elif k == "body length" and "body_length" not in specs:
             specs["body_length"] = clean_number(v)
         elif k in ("price", "fob price") and row["fob_price"] == NOT_AVAILABLE:
@@ -2269,6 +2342,7 @@ def build_vehicle_row(url, html, config):
         "mileage_km": _na_if_empty(specs.get("mileage_km")),
         "operating_hours": _na_if_empty(specs.get("operating_hours")),
         "engine_size_cc": _na_if_empty(specs.get("engine_size_cc")),
+        "engine_code": _na_if_empty(specs.get("engine_code")),
         "engine_number": _na_if_empty(specs.get("engine_number")),
         "chassis_number": _na_if_empty(specs.get("chassis_number")),
         "transmission": _na_if_empty(specs.get("transmission")),
@@ -2278,6 +2352,21 @@ def build_vehicle_row(url, html, config):
         "body_type": _na_if_empty(specs.get("body_type")),
         "body_length": _na_if_empty(specs.get("body_length")),
         "dimension": _na_if_empty(specs.get("dimension")),
+        "width": _na_if_empty(specs.get("width")),
+        "height": _na_if_empty(specs.get("height")),
+        "volume_m3": _na_if_empty(specs.get("volume_m3")),
+        "horsepower": _na_if_empty(specs.get("horsepower")),
+        "torque": _na_if_empty(specs.get("torque")),
+        "wheelbase": _na_if_empty(specs.get("wheelbase")),
+        "curb_weight_kg": _na_if_empty(specs.get("curb_weight_kg")),
+        "fuel_tank_l": _na_if_empty(specs.get("fuel_tank_l")),
+        "gear_count": _na_if_empty(specs.get("gear_count")),
+        "gear_type": _na_if_empty(specs.get("gear_type")),
+        "manufacture_date": _na_if_empty(specs.get("manufacture_date")),
+        "first_registration_date": _na_if_empty(specs.get("first_registration_date")),
+        "grade": _na_if_empty(specs.get("grade")),
+        "location": _na_if_empty(parsed.get("location") or specs.get("location")),
+        "data_quality_notes": _na_if_empty(parsed.get("data_quality_notes")),
         "doors": _na_if_empty(specs.get("doors")),
         "seats": _na_if_empty(specs.get("seats")),
         "colour": _na_if_empty(specs.get("colour")),
