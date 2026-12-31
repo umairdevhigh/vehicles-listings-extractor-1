@@ -1,11 +1,11 @@
 {
   "job_id": "99301db523c24b488e48ed5884109145",
   "total": 76,
-  "processed": 35,
-  "done": 26,
+  "processed": 36,
+  "done": 27,
   "sold": 3,
   "failed": 6,
-  "pending": 41,
+  "pending": 40,
   "done_urls": [
     "https://www.jaftim.com/used-toyota/hilux/21700",
     "https://www.jaftim.com/used-mitsubishi/outlander/35379",
@@ -32,7 +32,8 @@
     "https://www.beforward.jp/jcb/jcb-others/cf899013/id/17750251/",
     "https://www.beforward.jp/kubota/kubota-others/cf899015/id/17750253/",
     "https://www.beforward.jp/volvo/volvo-others/cf899019/id/17750257/",
-    "https://www.beforward.jp/honda/step-wgn/bu212581/id/8548975/"
+    "https://www.beforward.jp/honda/step-wgn/bu212581/id/8548975/",
+    "https://www.sbtjapan.com/used-cars/toyota/4runner/DDZ6797"
   ],
   "sold_urls": [
     "https://www.japan-partner.com/Auto/41754/Toyota/AQUA/car-for-sale.html",
@@ -48,7 +49,6 @@
     "https://www.beforward.jp/hyundai/santa-fe/bx281954/id/10505257/"
   ],
   "pending_urls": [
-    "https://www.sbtjapan.com/used-cars/toyota/4runner/DDZ6797",
     "https://www.sbtjapan.com/used-cars/toyota/c-hr/AZ2810",
     "https://www.sbtjapan.com/used-cars/toyota/c-hr/AZ2911",
     "https://www.sbtjapan.com/used-cars/toyota/excavator/DTQ2622",
@@ -91,5 +91,5 @@
     "https://www.kaidee.com/listing/83818585"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T08:33:47Z"
+  "updated_at": "2026-12-31T08:34:04Z"
 }
