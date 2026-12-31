@@ -31,6 +31,8 @@ GH_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 GH_REPO = os.getenv("GITHUB_REPO", "").strip()
 GH_BRANCH = os.getenv("GITHUB_BRANCH", "main").strip()
 
+_SHA_CACHE = {}
+
 
 def is_bad_title(title):
     t = (title or "").strip().lower()
@@ -51,9 +53,6 @@ def setup_logging(output_dir):
     )
 
 
-# ============================================================
-# GitHub progress file helpers
-# ============================================================
 def _gh_headers():
     return {
         "Authorization": f"Bearer {GH_TOKEN}",
@@ -63,26 +62,46 @@ def _gh_headers():
 
 
 def _gh_put_file(path, content_bytes, message):
+    """PUT file to GitHub with SHA caching (1 API call per update after first)."""
     if not (GH_TOKEN and GH_REPO):
-        return
+        return False
     try:
         api = f"https://api.github.com/repos/{GH_REPO}/contents/{path}"
-        sha = None
-        r = requests.get(api, params={"ref": GH_BRANCH}, headers=_gh_headers(), timeout=20)
-        if r.status_code == 200:
-            sha = r.json().get("sha")
         payload = {
             "message": message,
             "content": base64.b64encode(content_bytes).decode("ascii"),
             "branch": GH_BRANCH,
         }
-        if sha:
-            payload["sha"] = sha
+        if path in _SHA_CACHE:
+            payload["sha"] = _SHA_CACHE[path]
+        else:
+            r = requests.get(api, params={"ref": GH_BRANCH}, headers=_gh_headers(), timeout=20)
+            if r.status_code == 200:
+                _SHA_CACHE[path] = r.json().get("sha")
+                payload["sha"] = _SHA_CACHE[path]
+
         pr = requests.put(api, headers=_gh_headers(), json=payload, timeout=30)
-        if pr.status_code not in (200, 201):
+        if pr.status_code in (200, 201):
+            _SHA_CACHE[path] = pr.json().get("content", {}).get("sha")
+            return True
+
+        # Stale sha → refresh and retry once
+        if pr.status_code in (409, 422):
+            r = requests.get(api, params={"ref": GH_BRANCH}, headers=_gh_headers(), timeout=20)
+            if r.status_code == 200:
+                _SHA_CACHE[path] = r.json().get("sha")
+                payload["sha"] = _SHA_CACHE[path]
+            pr2 = requests.put(api, headers=_gh_headers(), json=payload, timeout=30)
+            if pr2.status_code in (200, 201):
+                _SHA_CACHE[path] = pr2.json().get("content", {}).get("sha")
+                return True
+            logging.warning("Progress push retry failed: %s", pr2.status_code)
+        else:
             logging.warning("Progress push failed (%s): %s", pr.status_code, pr.text[:200])
+        return False
     except Exception as exc:
         logging.warning("Progress push exception: %s", exc)
+        return False
 
 
 def write_progress(progress_path, payload):
@@ -93,15 +112,12 @@ def write_progress(progress_path, payload):
         _gh_put_file(
             progress_path,
             data,
-            f"Progress: {payload.get('processed')}/{payload.get('total')}",
+            f"Progress: {payload.get('processed')}/{payload.get('total')} [skip ci]",
         )
     except Exception:
         pass
 
 
-# ============================================================
-# Core processing
-# ============================================================
 def finalize_row(row, image_urls, config, output_dir):
     code = vehicle_code(row["source_url"])
     saved_urls, saved_files = process_vehicle_images(
@@ -117,7 +133,6 @@ def finalize_row(row, image_urls, config, output_dir):
 
 
 def process_single_vehicle(url, config, output_dir):
-    """Returns (row_or_None, sold_url_or_None, failed_url_or_None)."""
     html, final_url, method = fetch_html(url, config)
     logging.info("Fetched vehicle %s via %s", final_url, method)
 
@@ -133,7 +148,6 @@ def process_single_vehicle(url, config, output_dir):
 
 
 def process_input_url(url, config, output_dir):
-    """Returns (rows, sold_urls, failed_urls, done_urls)."""
     rows, sold_urls, failed_urls, done_urls = [], [], [], []
 
     try:
@@ -215,9 +229,6 @@ def write_url_list(path, urls):
             f.write(u + "\n")
 
 
-# ============================================================
-# Main
-# ============================================================
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", required=True)
@@ -236,7 +247,6 @@ def main():
     output_dir = job.get("output_dir", "output")
     setup_logging(output_dir)
 
-    # Derive job_id for progress file
     basename = os.path.basename(args.job)
     job_id = basename.replace(".json", "")
     if job_id.startswith("job_"):
@@ -308,11 +318,18 @@ def main():
 
         pending_urls = batch[idx:]
 
-        if time.time() - last_push > 3 or idx == total:
+        # Adaptive throttle:
+        # - Small batches (<=500): push after every URL for real-time updates
+        # - Large batches: push every 30s to stay under GitHub API rate limits
+        if total <= 500:
+            should_push = True
+        else:
+            should_push = (time.time() - last_push > 30)
+
+        if should_push or idx == total:
             push_progress(False)
             last_push = time.time()
 
-    # Final progress update
     pending_urls = []
     push_progress(True)
 
