@@ -239,6 +239,7 @@ def explicit_new_used(text):
 def classify_listing_category(text, body_type=None):
     combined = f"{text or ''} {body_type or ''}".lower()
 
+    # Explicit machinery evidence must win before passenger-vehicle fallbacks.
     if contains_any(combined, MACHINERY_KEYWORDS):
         return "machinery"
 
