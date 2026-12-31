@@ -1,0 +1,25 @@
+name: Parser Regression Tests
+
+on:
+  push:
+    branches:
+      - feature/complete-listing-extraction
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  parser-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install parser dependencies
+        run: pip install beautifulsoup4 lxml requests
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
