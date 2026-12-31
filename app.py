@@ -49,7 +49,7 @@ for k, v in {
 
 
 # ============================================================
-# GLOBAL CSS — Universal Motors branding
+# CSS — Universal Motors branding
 # ============================================================
 st.markdown(
     """
@@ -69,7 +69,6 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 header[data-testid="stHeader"] { display: none; }
 .block-container { padding-top: 1.6rem; max-width: 1240px; }
 
-/* Header (dark primary with white text) */
 .um-header {
   display: flex; align-items: center; gap: 18px;
   padding: 18px 24px; margin-bottom: 1.4rem;
@@ -86,7 +85,6 @@ header[data-testid="stHeader"] { display: none; }
 }
 .um-title p { color: rgba(255,255,255,0.78); margin: 4px 0 0; font-size: 0.9rem; }
 
-/* Buttons */
 div.stButton > button {
   border-radius: 10px; font-weight: 600;
   border: 1px solid #e6edf2;
@@ -98,7 +96,6 @@ div.stButton > button[kind="primary"]:hover {
   background: var(--um-gold); color: var(--um-primary);
 }
 
-/* Stat cards */
 .um-stats {
   display: grid; grid-template-columns: repeat(5, 1fr);
   gap: 12px; margin: 1rem 0 0.8rem;
@@ -121,7 +118,6 @@ div.stButton > button[kind="primary"]:hover {
 .um-stat.sold .value { color: var(--um-red); }
 .um-stat.failed .value { color: #8a8aa0; }
 
-/* Progress */
 .um-progress-wrap {
   background: #fff; border-radius: 14px; padding: 16px 18px;
   border: 1px solid #e6edf2; margin-bottom: 1rem;
@@ -140,7 +136,6 @@ div.stButton > button[kind="primary"]:hover {
   transition: width 0.4s ease;
 }
 
-/* Footer */
 .um-footer {
   position: fixed; bottom: 14px; left: 22px; z-index: 999;
   font-size: 0.72rem; color: #6a6a85;
@@ -152,7 +147,6 @@ div.stButton > button[kind="primary"]:hover {
 .um-footer b { color: var(--um-primary); }
 .um-footer a { color: var(--um-gold); text-decoration: none; font-weight: 600; }
 
-/* Polish */
 .stExpander { border: 1px solid #e6edf2 !important; border-radius: 12px !important; }
 div[data-testid="stTextArea"] textarea { border-radius: 10px !important; }
 </style>
@@ -179,7 +173,7 @@ st.markdown(
 
 
 # ============================================================
-# GITHUB API HELPERS
+# GITHUB API
 # ============================================================
 def gh_headers():
     return {
@@ -285,14 +279,9 @@ def download_artifact_zip(artifact_id):
 
 def extract_artifact_outputs(artifact_zip_bytes):
     result = {
-        "csv_bytes": None,
-        "csv_name": None,
-        "images_zip_bytes": None,
-        "images_zip_name": None,
-        "log_text": None,
-        "sold_text": None,
-        "failed_text": None,
-        "done_text": None,
+        "csv_bytes": None, "csv_name": None,
+        "images_zip_bytes": None, "images_zip_name": None,
+        "log_text": None, "sold_text": None, "failed_text": None, "done_text": None,
     }
     try:
         with zipfile.ZipFile(io.BytesIO(artifact_zip_bytes)) as zf:
@@ -328,14 +317,30 @@ def count_lines(text):
 
 
 def get_progress(job_id):
+    """Read progress via GitHub API (bypasses raw CDN cache)."""
     if not job_id or not GITHUB_REPO:
         return None
-    url = (
-        f"https://raw.githubusercontent.com/{GITHUB_REPO}/{GITHUB_BRANCH}/"
-        f"jobs/progress_{job_id}.json?t={int(time.time())}"
-    )
     try:
-        r = requests.get(url, timeout=15)
+        url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/jobs/progress_{job_id}.json"
+        r = requests.get(
+            url,
+            params={"ref": GITHUB_BRANCH, "t": int(time.time())},
+            headers=gh_headers(),
+            timeout=15,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            content = base64.b64decode(data["content"]).decode("utf-8")
+            return json.loads(content)
+    except Exception:
+        pass
+    # Fallback to raw
+    try:
+        raw_url = (
+            f"https://raw.githubusercontent.com/{GITHUB_REPO}/{GITHUB_BRANCH}/"
+            f"jobs/progress_{job_id}.json?t={int(time.time())}"
+        )
+        r = requests.get(raw_url, timeout=15)
         if r.status_code == 200:
             return r.json()
     except Exception:
@@ -470,7 +475,7 @@ if submit:
 
 
 # ============================================================
-# STATUS + STATS + ARTIFACTS
+# STATUS
 # ============================================================
 if st.session_state.get("job_submitted"):
     st.markdown("### 📊 Run Status")
@@ -479,7 +484,7 @@ if st.session_state.get("job_submitted"):
     with top_a:
         refresh_now = st.button("🔄 Refresh", use_container_width=True)
     with top_b:
-        auto_refresh = st.checkbox("Auto-refresh 5s", value=False)
+        auto_refresh = st.checkbox("Auto-refresh (3s)", value=False)
     with top_c:
         if st.button("🧹 Clear", use_container_width=True):
             st.session_state["job_submitted"] = False
@@ -504,7 +509,7 @@ if st.session_state.get("job_submitted"):
         st.info(err)
         render_stats(total, 0, total, 0, 0, 0)
         if auto_refresh:
-            time.sleep(5)
+            time.sleep(3)
             st.rerun()
     elif run:
         run_id = run.get("id")
@@ -538,7 +543,7 @@ if st.session_state.get("job_submitted"):
                 st.caption("Waiting for progress data...")
 
             if auto_refresh:
-                time.sleep(5)
+                time.sleep(3)
                 st.rerun()
 
         else:
@@ -575,16 +580,25 @@ if st.session_state.get("job_submitted"):
                         extracted = cached["extracted"]
                         break
 
+            # Fallback to progress file if no artifact
             if extracted:
                 done_n = count_lines(extracted.get("done_text"))
                 sold_n = count_lines(extracted.get("sold_text"))
                 failed_n = count_lines(extracted.get("failed_text"))
-                processed = done_n + sold_n + failed_n
-                pending_n = max(0, total - processed) if total else 0
+                pending_n = 0
                 pct = 100
             else:
-                pending_n = total
-                pct = 0
+                progress = get_progress(job_id)
+                if progress:
+                    done_n = int(progress.get("done", 0))
+                    sold_n = int(progress.get("sold", 0))
+                    failed_n = int(progress.get("failed", 0))
+                    pending_n = int(progress.get("pending", max(0, total - done_n - sold_n - failed_n)))
+                    processed = done_n + sold_n + failed_n
+                    pct = 0 if total == 0 else min(100, int(round(processed * 100.0 / total)))
+                else:
+                    pending_n = total
+                    pct = 0
 
             render_stats(total, done_n, pending_n, sold_n, failed_n, pct)
 
@@ -598,7 +612,6 @@ if st.session_state.get("job_submitted"):
                 raw_zip = cached["raw_zip"]
 
                 st.markdown("#### 📦 Downloads")
-
                 d1, d2, d3, d4, d5 = st.columns(5)
 
                 with d1:
