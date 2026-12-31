@@ -1,11 +1,11 @@
 {
   "job_id": "99301db523c24b488e48ed5884109145",
   "total": 76,
-  "processed": 34,
+  "processed": 35,
   "done": 26,
   "sold": 3,
-  "failed": 5,
-  "pending": 42,
+  "failed": 6,
+  "pending": 41,
   "done_urls": [
     "https://www.jaftim.com/used-toyota/hilux/21700",
     "https://www.jaftim.com/used-mitsubishi/outlander/35379",
@@ -44,10 +44,10 @@
     "https://www.one2car.com/en/for-sale/isuzu-d-max-s-space-cab-bangkok-metropolitan-on-nut/19636587?auc=true",
     "https://www.one2car.com/en/for-sale/ford-ranger-xls-open-cab-hi-rider-bangkok-metropolitan-pattanakarn-rama-ix/19685549?auc=true",
     "https://www.one2car.com/en/for-sale/mercedes-benz-glc300-e-4matic-amg-dynamic-bangkok-metropolitan-kanchanaphisek/19649465",
-    "https://www.beforward.jp/hyundai/santa-fe/bx281952/id/10505255/"
+    "https://www.beforward.jp/hyundai/santa-fe/bx281952/id/10505255/",
+    "https://www.beforward.jp/hyundai/santa-fe/bx281954/id/10505257/"
   ],
   "pending_urls": [
-    "https://www.beforward.jp/hyundai/santa-fe/bx281954/id/10505257/",
     "https://www.sbtjapan.com/used-cars/toyota/4runner/DDZ6797",
     "https://www.sbtjapan.com/used-cars/toyota/c-hr/AZ2810",
     "https://www.sbtjapan.com/used-cars/toyota/c-hr/AZ2911",
@@ -91,5 +91,5 @@
     "https://www.kaidee.com/listing/83818585"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T08:33:11Z"
+  "updated_at": "2026-12-31T08:33:47Z"
 }
