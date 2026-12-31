@@ -1,11 +1,11 @@
 {
   "job_id": "99301db523c24b488e48ed5884109145",
   "total": 76,
-  "processed": 46,
-  "done": 37,
+  "processed": 47,
+  "done": 38,
   "sold": 3,
   "failed": 6,
-  "pending": 30,
+  "pending": 29,
   "done_urls": [
     "https://www.jaftim.com/used-toyota/hilux/21700",
     "https://www.jaftim.com/used-mitsubishi/outlander/35379",
@@ -43,7 +43,8 @@
     "https://www.sbtjapan.com/used-cars/hino/dutro/AZ4268",
     "https://www.sbtjapan.com/used-cars/hino/dutro/AZ4269",
     "https://www.beforward.jp/toyota/camroad/ce741656/id/16627695/",
-    "https://www.beforward.jp/toyota/harrier-hybrid/cf960715/id/17816673/"
+    "https://www.beforward.jp/toyota/harrier-hybrid/cf960715/id/17816673/",
+    "https://www.beforward.jp/toyota/auris/cf893594/id/17754639/"
   ],
   "sold_urls": [
     "https://www.japan-partner.com/Auto/41754/Toyota/AQUA/car-for-sale.html",
@@ -59,7 +60,6 @@
     "https://www.beforward.jp/hyundai/santa-fe/bx281954/id/10505257/"
   ],
   "pending_urls": [
-    "https://www.beforward.jp/toyota/auris/cf893594/id/17754639/",
     "https://www.beforward.jp/nissan/leaf/cf903669/id/17762493/",
     "https://www.beforward.jp/nissan/civilian-bus/cf940705/id/17813077/",
     "https://www.beforward.jp/bomag/bw-100adm-5/cg072232/id/17900463/",
@@ -91,5 +91,5 @@
     "https://www.kaidee.com/listing/83818585"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T08:38:13Z"
+  "updated_at": "2026-12-31T08:38:38Z"
 }
