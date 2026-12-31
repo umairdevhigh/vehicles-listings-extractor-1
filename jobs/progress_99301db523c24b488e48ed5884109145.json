@@ -1,11 +1,11 @@
 {
   "job_id": "99301db523c24b488e48ed5884109145",
   "total": 76,
-  "processed": 24,
+  "processed": 25,
   "done": 19,
-  "sold": 1,
+  "sold": 2,
   "failed": 4,
-  "pending": 52,
+  "pending": 51,
   "done_urls": [
     "https://www.jaftim.com/used-toyota/hilux/21700",
     "https://www.jaftim.com/used-mitsubishi/outlander/35379",
@@ -28,7 +28,8 @@
     "https://www.japan-partner.com/Auto/41226/Nissan/SKYLINE/car-for-sale.html"
   ],
   "sold_urls": [
-    "https://www.japan-partner.com/Auto/41754/Toyota/AQUA/car-for-sale.html"
+    "https://www.japan-partner.com/Auto/41754/Toyota/AQUA/car-for-sale.html",
+    "https://www.japan-partner.com/Auto/41744/Toyota/RACTIS/car-for-sale.html"
   ],
   "failed_urls": [
     "https://www.one2car.com/en/for-sale/suzuki-carry-bangkok-metropolitan-nakhon-pathom/19667243",
@@ -37,7 +38,6 @@
     "https://www.one2car.com/en/for-sale/mercedes-benz-glc300-e-4matic-amg-dynamic-bangkok-metropolitan-kanchanaphisek/19649465"
   ],
   "pending_urls": [
-    "https://www.japan-partner.com/Auto/41744/Toyota/RACTIS/car-for-sale.html",
     "https://www.japan-partner.com/Auto/41730/Toyota/PROBOX/car-for-sale.html",
     "https://www.japan-partner.com/Auto/23780/SAKAI/TS-30/car-for-sale.html",
     "https://www.beforward.jp/toyota/vellfire/cg030412/id/17858644/",
@@ -91,5 +91,5 @@
     "https://www.kaidee.com/listing/83818585"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T08:29:39Z"
+  "updated_at": "2026-12-31T08:29:45Z"
 }
