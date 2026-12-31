@@ -1,0 +1,32 @@
+{
+  "urls": [
+    "https://www.beforward.jp/toyota/camroad/ce741656/id/16627695/",
+    "https://www.beforward.jp/toyota/harrier-hybrid/cf960715/id/17816673/",
+    "https://www.beforward.jp/toyota/auris/cf893594/id/17754639/",
+    "https://www.beforward.jp/nissan/leaf/cf903669/id/17762493/",
+    "https://www.beforward.jp/nissan/civilian-bus/cf940705/id/17813077/",
+    "https://www.beforward.jp/bomag/bw-100adm-5/cg072232/id/17900463/",
+    "https://www.beforward.jp/bomag/bw-100adm-5/cg072232/id/17900463/",
+    "https://www.beforward.jp/kubota/kubota-others/cf899015/id/17750253/",
+    "https://www.beforward.jp/komatsu/komatsu-others/cd465772/id/15420956/",
+    "https://www.beforward.jp/mitsubishi/rosa/cf940701/id/17812818/",
+    "https://www.beforward.jp/toyota/coaster/cf893398/id/17752751/",
+    "https://www.beforward.jp/hino/liesse-ii/cf928078/id/17810744/"
+  ],
+  "batch_start": 0,
+  "batch_size": 500,
+  "settings": {
+    "content_mode": "copy",
+    "use_playwright": true,
+    "use_curl_cffi": true,
+    "delay_min": 3.0,
+    "delay_max": 5.0,
+    "max_images": 30,
+    "resize": false,
+    "logo_path": "",
+    "watermark_text": "",
+    "watermark_image_path": "",
+    "max_links_per_category": 200,
+    "gemini_model": "gemini-2.5-flash"
+  }
+}
