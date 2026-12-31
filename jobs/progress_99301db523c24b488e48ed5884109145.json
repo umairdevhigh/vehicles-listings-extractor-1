@@ -1,11 +1,11 @@
 {
   "job_id": "99301db523c24b488e48ed5884109145",
   "total": 76,
-  "processed": 22,
-  "done": 18,
+  "processed": 23,
+  "done": 19,
   "sold": 0,
   "failed": 4,
-  "pending": 54,
+  "pending": 53,
   "done_urls": [
     "https://www.jaftim.com/used-toyota/hilux/21700",
     "https://www.jaftim.com/used-mitsubishi/outlander/35379",
@@ -24,7 +24,8 @@
     "https://www.japan-partner.com/Auto/36737/Toyota/Supra/car-for-sale.html",
     "https://www.japan-partner.com/Auto/33334/Nissan/SKYLINE/car-for-sale.html",
     "https://www.japan-partner.com/Auto/35401/Iseki/Tractor/car-for-sale.html",
-    "https://www.japan-partner.com/Auto/35234/Iseki/Tractor/car-for-sale.html"
+    "https://www.japan-partner.com/Auto/35234/Iseki/Tractor/car-for-sale.html",
+    "https://www.japan-partner.com/Auto/41226/Nissan/SKYLINE/car-for-sale.html"
   ],
   "sold_urls": [],
   "failed_urls": [
@@ -34,7 +35,6 @@
     "https://www.one2car.com/en/for-sale/mercedes-benz-glc300-e-4matic-amg-dynamic-bangkok-metropolitan-kanchanaphisek/19649465"
   ],
   "pending_urls": [
-    "https://www.japan-partner.com/Auto/41226/Nissan/SKYLINE/car-for-sale.html",
     "https://www.japan-partner.com/Auto/41754/Toyota/AQUA/car-for-sale.html",
     "https://www.japan-partner.com/Auto/41744/Toyota/RACTIS/car-for-sale.html",
     "https://www.japan-partner.com/Auto/41730/Toyota/PROBOX/car-for-sale.html",
@@ -90,5 +90,5 @@
     "https://www.kaidee.com/listing/83818585"
   ],
   "completed": false,
-  "updated_at": "2026-12-31T08:29:01Z"
+  "updated_at": "2026-12-31T08:29:33Z"
 }
